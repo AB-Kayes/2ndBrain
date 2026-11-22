@@ -122,20 +122,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getBackendHealth(), getSystemStats().catch(() => null)])
-      .then(([healthData, statsData]) => {
-        if (!active) return;
-        setHealth(healthData);
-        setStats(statsData);
-        setHealthError(null);
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setHealthError(err instanceof Error ? err.message : "Backend offline");
-        }
-      });
+    const refresh = () => {
+      Promise.all([getBackendHealth(), getSystemStats().catch(() => null)])
+        .then(([healthData, statsData]) => {
+          if (!active) return;
+          setHealth(healthData);
+          setStats(statsData);
+          setHealthError(null);
+        })
+        .catch((err: unknown) => {
+          if (active) {
+            setHealthError(err instanceof Error ? err.message : "Backend offline");
+          }
+        });
+    };
+    refresh();
+    window.addEventListener("secondbrain:vault-updated", refresh);
     return () => {
       active = false;
+      window.removeEventListener("secondbrain:vault-updated", refresh);
     };
   }, [pathname]);
 

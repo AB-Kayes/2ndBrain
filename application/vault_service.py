@@ -1464,26 +1464,53 @@ class VaultService:
                 SELECT
                     COUNT(*) AS total_notes,
                     SUM(CASE WHEN index_status = 'indexed' THEN 1 ELSE 0 END) AS indexed_notes,
+                    SUM(
+                        CASE WHEN index_status IN ('pending', 'indexing') THEN 1 ELSE 0 END
+                    ) AS pending_notes,
                     SUM(CASE WHEN index_status = 'failed' THEN 1 ELSE 0 END) AS failed_notes,
                     SUM(CASE WHEN sync_status = 'conflict' THEN 1 ELSE 0 END) AS conflict_notes,
                     SUM(
                         CASE WHEN sync_status = 'source_missing' THEN 1 ELSE 0 END
                     ) AS source_missing_notes,
-                    COALESCE(SUM(word_count), 0) AS total_words
+                    COALESCE(SUM(word_count), 0) AS total_words,
+                    COALESCE(SUM(chunk_count), 0) AS total_chunks
                 FROM notes
                 WHERE index_status != 'deleting'
                 """
             )
             row = await cur.fetchone()
+            tag_cur = await conn.execute(
+                """
+                SELECT COUNT(DISTINCT t.tag) AS total_tags
+                FROM note_tags t
+                JOIN notes n ON n.id = t.note_id
+                WHERE n.index_status != 'deleting'
+                """
+            )
+            tag_row = await tag_cur.fetchone()
+            wl_cur = await conn.execute(
+                """
+                SELECT COUNT(*) AS total_wikilinks
+                FROM note_wikilinks w
+                JOIN notes n ON n.id = w.source_note_id
+                WHERE n.index_status != 'deleting'
+                """
+            )
+            wl_row = await wl_cur.fetchone()
         chroma_chunks = await self._vector_store.count_chunks()
         return {
             "total_notes": int(row["total_notes"] or 0),
             "indexed_notes": int(row["indexed_notes"] or 0),
+            "pending_notes": int(row["pending_notes"] or 0),
             "failed_notes": int(row["failed_notes"] or 0),
             "conflict_notes": int(row["conflict_notes"] or 0),
             "source_missing_notes": int(row["source_missing_notes"] or 0),
             "total_words": int(row["total_words"] or 0),
+            "total_chunks": int(row["total_chunks"] or 0),
+            "total_tags": int(tag_row["total_tags"] or 0),
+            "total_wikilinks": int(wl_row["total_wikilinks"] or 0),
             "chroma_chunks": chroma_chunks,
+            "vector_chunk_count": chroma_chunks,
             "embedding_model": self._embedder.model_name,
             "embedding_dimensions": self._embedder.embedding_dimensions,
         }

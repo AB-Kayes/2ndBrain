@@ -1,9 +1,23 @@
+export type PrivacyMode = "cloud_allowed" | "local_only";
+export type ProviderName = "groq" | "gemini" | "ollama";
+export type IndexStatus = "pending" | "indexing" | "indexed" | "failed" | "deleting";
+export type SyncStatus =
+  | "managed_only"
+  | "synced"
+  | "local_modified"
+  | "conflict"
+  | "source_missing";
+export type ConflictResolution =
+  | "keep_managed"
+  | "overwrite_with_source"
+  | "keep_both";
+
 export interface HealthPayload {
   status: string;
   app: string;
   environment: string;
   backend_port: number;
-  privacy_mode: "cloud_allowed" | "local_only";
+  privacy_mode: PrivacyMode;
   version: string;
 }
 
@@ -13,20 +27,286 @@ export interface SystemStatsPayload {
   pending_notes: number;
   failed_notes: number;
   conflict_notes: number;
+  source_missing_notes: number;
   total_chunks: number;
   total_words: number;
   total_tags: number;
   total_wikilinks: number;
+  chroma_chunks: number;
   vector_chunk_count: number;
-  vector_centroid_count: number;
   embedding_model: string;
   embedding_dimensions: number;
-  privacy_mode: "cloud_allowed" | "local_only";
+  privacy_mode: PrivacyMode;
   backend_port: number;
   obsidian_roots_configured: boolean;
 }
 
+export interface NoteSummary {
+  id: string;
+  slug: string;
+  title: string;
+  relative_path: string;
+  file_type: "md" | "pdf" | "txt";
+  word_count: number;
+  char_count: number;
+  chunk_count: number;
+  index_status: IndexStatus;
+  sync_status: SyncStatus;
+  last_index_error: string | null;
+  warnings: string[];
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotesListResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  items: NoteSummary[];
+}
+
+export interface OutgoingLink {
+  target_title: string;
+  alias: string | null;
+  heading: string | null;
+  resolved_note_id: string | null;
+  resolved_title: string | null;
+}
+
+export interface BacklinkItem {
+  note_id: string;
+  title: string;
+  relative_path: string;
+}
+
+export interface NoteChunkMeta {
+  chunk_id: string;
+  chunk_index: number;
+  heading_path: string;
+  start_char: number;
+  end_char: number;
+  page_number: number | null;
+  text: string;
+}
+
+export interface NoteDetail extends NoteSummary {
+  source_origin_path: string | null;
+  raw_content: string;
+  frontmatter: Record<string, unknown>;
+  content_hash: string;
+  indexed_hash: string | null;
+  source_hash: string | null;
+  last_imported_hash: string | null;
+  managed_hash: string;
+  outgoing_links: OutgoingLink[];
+  backlinks: BacklinkItem[];
+  chunks: NoteChunkMeta[];
+}
+
+export interface TagCount {
+  tag: string;
+  count: number;
+}
+
+export interface UploadIngestResult {
+  imported_count: number;
+  skipped_count: number;
+  imported: Array<{
+    id: string;
+    title: string;
+    relative_path: string;
+    index_status: IndexStatus;
+    warnings: string[];
+  }>;
+  skipped: Array<{ path: string; reason: string }>;
+}
+
+export interface SyncPreviewItem {
+  relative_path: string;
+  source_origin_path: string;
+  action:
+    | "new"
+    | "update"
+    | "unchanged"
+    | "local_preserved"
+    | "conflict"
+    | "source_missing"
+    | "skipped";
+  note_id: string | null;
+  source_hash: string | null;
+  last_imported_hash: string | null;
+  managed_hash: string | null;
+  reason: string | null;
+}
+
+export interface SyncPreviewResponse {
+  preview_token: string;
+  source_path: string;
+  vault_name: string;
+  items: SyncPreviewItem[];
+  counts: Record<string, number>;
+  expires_at: string;
+}
+
+export interface SyncCommitResponse {
+  source_path: string;
+  vault_name: string;
+  summary: Record<string, number>;
+  unresolved_conflicts: Array<{
+    note_id: string;
+    relative_path: string;
+    source_hash: string;
+    managed_hash: string;
+  }>;
+}
+
+export interface ReconcileReport {
+  registered_orphan_files: number;
+  missing_managed_files: number;
+  reindexed_notes: number;
+  failed_notes: number;
+  completed_deletes: number;
+  purged_orphan_chunks: number;
+  purged_orphan_centroids: number;
+}
+
+export interface SearchHit {
+  note_id: string;
+  title: string;
+  relative_path: string;
+  file_type: string;
+  score: number;
+  snippet: string;
+  chunk_index: number | null;
+  heading_path: string;
+  tags: string[];
+  engine: "semantic" | "keyword";
+}
+
+export interface SearchEngineResult {
+  query: string;
+  engine: "semantic" | "keyword";
+  hits: SearchHit[];
+  latency_ms: number;
+}
+
+export interface SearchCompareResponse {
+  query: string;
+  semantic: SearchEngineResult;
+  keyword: SearchEngineResult;
+  overlap_note_ids: string[];
+  semantic_only_note_ids: string[];
+  keyword_only_note_ids: string[];
+}
+
+export interface CitationItem {
+  index: number;
+  note_id: string;
+  title: string;
+  relative_path: string;
+  chunk_id: string;
+  chunk_index: number;
+  heading_path: string;
+  page_number: number | null;
+  score: number;
+  snippet: string;
+}
+
+export interface RAGAnswerResponse {
+  question_id: string | null;
+  question: string;
+  answer: string;
+  grounded: boolean;
+  refused: boolean;
+  refusal_reason: string | null;
+  citations: CitationItem[];
+  cited_indices: number[];
+  provider_used: string;
+  model_used: string;
+  is_local_only: boolean;
+  latency_ms: number;
+  retrieval_latency_ms: number;
+  created_at: string;
+}
+
+export interface RAGStreamErrorPayload {
+  code: "stream_interrupted" | "local_private_unavailable" | "llm_error";
+  detail: string;
+  provider_used?: string;
+  model_used?: string;
+  partial_answer?: string;
+}
+
+export interface PublicSettingsPayload {
+  privacy_mode: PrivacyMode;
+  allow_experimental_models: boolean;
+  primary_llm_provider: ProviderName;
+  fallback_llm_provider: ProviderName;
+  groq_model: string;
+  gemini_model: string;
+  ollama_base_url: string;
+  ollama_model: string;
+  embedding_model_name: string;
+  chunk_size_chars: number;
+  chunk_overlap_chars: number;
+  min_rag_similarity: number;
+  connection_similarity_threshold: number;
+  backend_host: string;
+  backend_port: number;
+  frontend_port: number;
+  environment: string;
+  groq_api_key_configured: boolean;
+  gemini_api_key_configured: boolean;
+  allowed_obsidian_roots_configured: boolean;
+  obsidian_roots_count: number;
+}
+
+export interface ModelSpecPayload {
+  provider: ProviderName;
+  model_id: string;
+  display_name: string;
+  tier: "production" | "experimental";
+  priority: number;
+  is_local: boolean;
+  context_window_tokens: number;
+  max_output_tokens: number;
+  supports_streaming: boolean;
+  supports_json_mode: boolean;
+  supports_temperature: boolean;
+  supports_reasoning_effort: boolean;
+  supports_thinking_level: boolean;
+  notes: string;
+}
+
+export interface ModelsRegistryResponse {
+  privacy_mode: PrivacyMode;
+  primary_llm_provider: ProviderName;
+  fallback_llm_provider: ProviderName;
+  allow_experimental_models: boolean;
+  active_models: Record<ProviderName, ModelSpecPayload>;
+  models: ModelSpecPayload[];
+  probe_live: boolean;
+  ollama_reachable: boolean | null;
+  live_available: Record<ProviderName, string[]> | null;
+}
+
+export interface TestLLMResponse {
+  ok: boolean;
+  provider_used: string;
+  model_used: string;
+  is_local_only: boolean;
+  latency_ms: number;
+  reply_preview: string;
+}
+
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export function notifyVaultUpdated(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("secondbrain:vault-updated"));
+  }
+}
 
 export async function apiRequest<T>(
   endpoint: string,
@@ -68,10 +348,356 @@ export async function apiRequest<T>(
   return (await response.json()) as T;
 }
 
+// ── Health & Telemetry ────────────────────────────────────────────────────────
 export function getBackendHealth(): Promise<HealthPayload> {
   return apiRequest<HealthPayload>("/health");
 }
 
 export function getSystemStats(): Promise<SystemStatsPayload> {
   return apiRequest<SystemStatsPayload>("/api/v1/stats");
+}
+
+// ── Notes & Vault Sync ────────────────────────────────────────────────────────
+export function listNotes(params?: {
+  q?: string;
+  tag?: string;
+  file_type?: string;
+  sync_status?: string;
+  index_status?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<NotesListResponse> {
+  const sp = new URLSearchParams();
+  if (params?.q) sp.set("q", params.q);
+  if (params?.tag) sp.set("tag", params.tag);
+  if (params?.file_type) sp.set("file_type", params.file_type);
+  if (params?.sync_status) sp.set("sync_status", params.sync_status);
+  if (params?.index_status) sp.set("index_status", params.index_status);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.offset) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return apiRequest<NotesListResponse>(`/api/v1/notes${qs ? `?${qs}` : ""}`);
+}
+
+export function listTags(): Promise<{ tags: TagCount[] }> {
+  return apiRequest<{ tags: TagCount[] }>("/api/v1/notes/tags");
+}
+
+export function getNoteDetail(noteId: string): Promise<NoteDetail> {
+  return apiRequest<NoteDetail>(`/api/v1/notes/${encodeURIComponent(noteId)}`);
+}
+
+export async function createNote(payload: {
+  title: string;
+  content: string;
+  folder?: string;
+  tags?: string[];
+}): Promise<NoteDetail> {
+  const res = await apiRequest<NoteDetail>("/api/v1/notes", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  notifyVaultUpdated();
+  return res;
+}
+
+export async function updateNote(
+  noteId: string,
+  payload: { content: string; title?: string }
+): Promise<NoteDetail> {
+  const res = await apiRequest<NoteDetail>(`/api/v1/notes/${encodeURIComponent(noteId)}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  notifyVaultUpdated();
+  return res;
+}
+
+export async function deleteNote(noteId: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await apiRequest<{ deleted: boolean; id: string }>(
+    `/api/v1/notes/${encodeURIComponent(noteId)}`,
+    { method: "DELETE" }
+  );
+  notifyVaultUpdated();
+  return res;
+}
+
+export async function reindexNote(noteId: string): Promise<NoteDetail> {
+  const res = await apiRequest<NoteDetail>(
+    `/api/v1/notes/${encodeURIComponent(noteId)}/reindex`,
+    { method: "POST" }
+  );
+  notifyVaultUpdated();
+  return res;
+}
+
+export async function reconcileIndex(): Promise<ReconcileReport> {
+  const res = await apiRequest<ReconcileReport>("/api/v1/notes/reconcile", {
+    method: "POST",
+  });
+  notifyVaultUpdated();
+  return res;
+}
+
+export async function ingestUploadFiles(
+  files: File[],
+  folder = "uploads"
+): Promise<UploadIngestResult> {
+  const form = new FormData();
+  form.append("folder", folder);
+  for (const file of files) {
+    form.append("files", file);
+    const rel =
+      (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+    form.append("relative_paths", rel);
+  }
+  const res = await apiRequest<UploadIngestResult>("/api/v1/notes/ingest/upload", {
+    method: "POST",
+    body: form,
+  });
+  notifyVaultUpdated();
+  return res;
+}
+
+export async function ingestTextNote(payload: {
+  title: string;
+  content: string;
+  folder?: string;
+  tags?: string[];
+}): Promise<NoteDetail> {
+  const res = await apiRequest<NoteDetail>("/api/v1/notes/ingest/text", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  notifyVaultUpdated();
+  return res;
+}
+
+export function previewObsidianSync(sourcePath: string): Promise<SyncPreviewResponse> {
+  return apiRequest<SyncPreviewResponse>("/api/v1/notes/ingest/obsidian-path/preview", {
+    method: "POST",
+    body: JSON.stringify({ source_path: sourcePath }),
+  });
+}
+
+export async function commitObsidianSync(payload: {
+  preview_token: string;
+  confirmed: boolean;
+  conflict_resolutions: Record<string, ConflictResolution>;
+  default_conflict_strategy?: ConflictResolution;
+}): Promise<SyncCommitResponse> {
+  const res = await apiRequest<SyncCommitResponse>("/api/v1/notes/ingest/obsidian-path", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  notifyVaultUpdated();
+  return res;
+}
+
+// ── Search ────────────────────────────────────────────────────────────────────
+export function compareSearch(payload: {
+  query: string;
+  top_k?: number;
+  tag?: string | null;
+  file_type?: string | null;
+}): Promise<SearchCompareResponse> {
+  return apiRequest<SearchCompareResponse>("/api/v1/search/compare", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+// ── RAG & Streaming ───────────────────────────────────────────────────────────
+export function askRag(payload: {
+  question: string;
+  top_k?: number;
+  tag?: string | null;
+  note_ids?: string[] | null;
+  save_history?: boolean;
+}): Promise<RAGAnswerResponse> {
+  return apiRequest<RAGAnswerResponse>("/api/v1/rag/ask", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function streamRagAsk(
+  payload: {
+    question: string;
+    top_k?: number;
+    tag?: string | null;
+    note_ids?: string[] | null;
+    save_history?: boolean;
+  },
+  handlers: {
+    onCitations?: (data: {
+      citations: CitationItem[];
+      retrieval_latency_ms: number;
+      refused: boolean;
+      refusal_reason: string | null;
+    }) => void;
+    onToken?: (data: {
+      delta: string;
+      provider_used: string;
+      model_used: string;
+      is_local_only: boolean;
+    }) => void;
+    onDone?: (data: RAGAnswerResponse) => void;
+    onError?: (data: RAGStreamErrorPayload) => void;
+  },
+  signal?: AbortSignal
+): Promise<void> {
+  const response = await fetch("/api/v1/rag/ask/stream", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-SecondBrain-Request": "1",
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`;
+    try {
+      const err = (await response.json()) as { detail?: string };
+      if (err.detail) detail = err.detail;
+    } catch {
+      // Ignore unparseable error body
+    }
+    throw new Error(detail);
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error("Streaming response body unavailable.");
+  }
+
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  const processEventBlock = (block: string) => {
+    let eventName = "";
+    const dataLines: string[] = [];
+    for (const rawLine of block.split(/\r?\n/)) {
+      if (rawLine.startsWith("event:")) {
+        eventName = rawLine.slice(6).trim();
+      } else if (rawLine.startsWith("data:")) {
+        dataLines.push(rawLine.slice(5).trim());
+      }
+    }
+    if (!eventName || dataLines.length === 0) return;
+    const parsed = JSON.parse(dataLines.join("\n"));
+    if (eventName === "citations") handlers.onCitations?.(parsed);
+    else if (eventName === "token") handlers.onToken?.(parsed);
+    else if (eventName === "done") handlers.onDone?.(parsed);
+    else if (eventName === "error") handlers.onError?.(parsed);
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split(/\r?\n\r?\n/);
+    buffer = parts.pop() ?? "";
+    for (const block of parts) {
+      if (block.trim()) processEventBlock(block);
+    }
+  }
+  if (buffer.trim()) {
+    processEventBlock(buffer);
+  }
+}
+
+export function listRagHistory(limit = 30): Promise<{
+  items: RAGAnswerResponse[];
+  total: number;
+}> {
+  return apiRequest<{ items: RAGAnswerResponse[]; total: number }>(
+    `/api/v1/rag/history?limit=${limit}`
+  );
+}
+
+export function deleteRagHistoryItem(
+  itemId: string
+): Promise<{ deleted: boolean; question_id: string }> {
+  return apiRequest<{ deleted: boolean; question_id: string }>(
+    `/api/v1/rag/history/${encodeURIComponent(itemId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function clearRagHistory(): Promise<{ cleared: boolean; deleted_count: number }> {
+  return apiRequest<{ cleared: boolean; deleted_count: number }>("/api/v1/rag/history", {
+    method: "DELETE",
+  });
+}
+
+// ── Settings & Model Registry ─────────────────────────────────────────────────
+export function getSettings(): Promise<PublicSettingsPayload> {
+  return apiRequest<PublicSettingsPayload>("/api/v1/settings");
+}
+
+export async function updateSettings(
+  updates: Partial<
+    Pick<
+      PublicSettingsPayload,
+      | "privacy_mode"
+      | "allow_experimental_models"
+      | "primary_llm_provider"
+      | "fallback_llm_provider"
+      | "groq_model"
+      | "gemini_model"
+      | "ollama_base_url"
+      | "ollama_model"
+      | "chunk_size_chars"
+      | "chunk_overlap_chars"
+      | "min_rag_similarity"
+      | "connection_similarity_threshold"
+    >
+  >
+): Promise<PublicSettingsPayload> {
+  const res = await apiRequest<PublicSettingsPayload>("/api/v1/settings", {
+    method: "PUT",
+    body: JSON.stringify(updates),
+  });
+  notifyVaultUpdated();
+  return res;
+}
+
+export async function updateSecrets(payload: {
+  groq_api_key?: string | null;
+  gemini_api_key?: string | null;
+}): Promise<{
+  updated_keys: string[];
+  groq_api_key_configured: boolean;
+  gemini_api_key_configured: boolean;
+}> {
+  const res = await apiRequest<{
+    updated_keys: string[];
+    groq_api_key_configured: boolean;
+    gemini_api_key_configured: boolean;
+  }>("/api/v1/settings/secrets", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  notifyVaultUpdated();
+  return res;
+}
+
+export function getModels(params?: {
+  include_experimental?: boolean;
+  probe_live?: boolean;
+}): Promise<ModelsRegistryResponse> {
+  const sp = new URLSearchParams();
+  if (params?.include_experimental) sp.set("include_experimental", "true");
+  if (params?.probe_live) sp.set("probe_live", "true");
+  const qs = sp.toString();
+  return apiRequest<ModelsRegistryResponse>(`/api/v1/settings/models${qs ? `?${qs}` : ""}`);
+}
+
+export function testLlmConnection(): Promise<TestLLMResponse> {
+  return apiRequest<TestLLMResponse>("/api/v1/settings/test-llm", {
+    method: "POST",
+  });
 }
