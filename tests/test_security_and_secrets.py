@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from io import StringIO
+from pathlib import Path
 
 import structlog
 from fastapi.testclient import TestClient
@@ -11,14 +12,22 @@ from infra.logging_config import redact_sensitive_fields
 from main import create_app
 
 
-def _build_test_app(environment: str = "test"):
+def _build_test_app(tmp_path: Path, environment: str = "test"):
     settings = Settings(
         environment=environment,
         backend_host="127.0.0.1",
         backend_port=8001,
         frontend_port=3000,
+        data_dir=tmp_path / "data",
+        vault_dir=tmp_path / "data" / "vault",
+        chroma_dir=tmp_path / "data" / "chroma",
+        sqlite_path=tmp_path / "data" / "test.db",
     )
-    app = create_app(settings_override=settings)
+    app = create_app(
+        settings_override=settings,
+        reconcile_on_startup=False,
+        warm_embedder=False,
+    )
 
     @app.post("/api/v1/test-mutation")
     async def _test_mutation() -> dict[str, bool]:
@@ -27,8 +36,8 @@ def _build_test_app(environment: str = "test"):
     return app
 
 
-def test_allowed_localhost_get_and_valid_frontend_mutation() -> None:
-    app = _build_test_app("test")
+def test_allowed_localhost_get_and_valid_frontend_mutation(tmp_path: Path) -> None:
+    app = _build_test_app(tmp_path, "test")
     with TestClient(app) as client:
         res_get = client.get("/health", headers={"Host": "127.0.0.1:8001"})
         assert res_get.status_code == 200
@@ -46,8 +55,8 @@ def test_allowed_localhost_get_and_valid_frontend_mutation() -> None:
         assert res_post.json() == {"ok": True}
 
 
-def test_foreign_origin_rejected() -> None:
-    app = _build_test_app("test")
+def test_foreign_origin_rejected(tmp_path: Path) -> None:
+    app = _build_test_app(tmp_path, "test")
     with TestClient(app) as client:
         res = client.post(
             "/api/v1/test-mutation",
@@ -60,15 +69,15 @@ def test_foreign_origin_rejected() -> None:
         assert res.status_code == 403
 
 
-def test_invalid_host_header_rejected() -> None:
-    app = _build_test_app("test")
+def test_invalid_host_header_rejected(tmp_path: Path) -> None:
+    app = _build_test_app(tmp_path, "test")
     with TestClient(app) as client:
         res = client.get("/health", headers={"Host": "evil.example:8001"})
         assert res.status_code == 403
 
 
-def test_missing_origin_on_mutation_rejected() -> None:
-    app = _build_test_app("test")
+def test_missing_origin_on_mutation_rejected(tmp_path: Path) -> None:
+    app = _build_test_app(tmp_path, "test")
     with TestClient(app) as client:
         res = client.post(
             "/api/v1/test-mutation",
@@ -80,8 +89,8 @@ def test_missing_origin_on_mutation_rejected() -> None:
         assert res.status_code == 403
 
 
-def test_missing_custom_header_rejected() -> None:
-    app = _build_test_app("test")
+def test_missing_custom_header_rejected(tmp_path: Path) -> None:
+    app = _build_test_app(tmp_path, "test")
     with TestClient(app) as client:
         res = client.post(
             "/api/v1/test-mutation",
@@ -93,8 +102,8 @@ def test_missing_custom_header_rejected() -> None:
         assert res.status_code == 403
 
 
-def test_unauthorized_cors_preflight_rejected() -> None:
-    app = _build_test_app("test")
+def test_unauthorized_cors_preflight_rejected(tmp_path: Path) -> None:
+    app = _build_test_app(tmp_path, "test")
     with TestClient(app) as client:
         res = client.options(
             "/api/v1/test-mutation",
@@ -108,8 +117,8 @@ def test_unauthorized_cors_preflight_rejected() -> None:
         assert "access-control-allow-origin" not in {k.lower() for k in res.headers}
 
 
-def test_dns_rebinding_host_origin_mismatch_rejected() -> None:
-    app = _build_test_app("test")
+def test_dns_rebinding_host_origin_mismatch_rejected(tmp_path: Path) -> None:
+    app = _build_test_app(tmp_path, "test")
     with TestClient(app) as client:
         res = client.post(
             "/api/v1/test-mutation",
@@ -122,10 +131,10 @@ def test_dns_rebinding_host_origin_mismatch_rejected() -> None:
         assert res.status_code == 403
 
 
-def test_testserver_host_rejected_outside_test_environment() -> None:
-    app = _build_test_app("development")
+def test_testserver_host_rejected_outside_test_environment(tmp_path: Path) -> None:
+    app = _build_test_app(tmp_path, "development")
     with TestClient(app) as client:
-        res = client.get("/health")  # TestClient defaults Host to "testserver"
+        res = client.get("/health")
         assert res.status_code == 403
 
 

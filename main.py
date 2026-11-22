@@ -7,24 +7,61 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from adapters.embed.sentence_transformer_adapter import SentenceTransformerEmbedAdapter
+from api.dependencies import build_container
+from api.exception_handlers import register_exception_handlers
 from api.middleware.security import LocalhostSecurityMiddleware
 from api.routers.health import router as health_router
+from api.routers.notes import router as notes_router
+from api.routers.search import router as search_router
 from config.settings import Settings, get_settings
 from infra.logging_config import setup_logging
+from ports.embed_gateway import EmbedGateway
+from ports.vector_store import VectorStore
 
 logger = structlog.get_logger(__name__)
 
 
-def create_app(settings_override: Settings | None = None) -> FastAPI:
+def create_app(
+    settings_override: Settings | None = None,
+    *,
+    embedder_override: EmbedGateway | None = None,
+    vector_store_override: VectorStore | None = None,
+    reconcile_on_startup: bool = True,
+    warm_embedder: bool | None = None,
+) -> FastAPI:
     """Build configured FastAPI application instance."""
     settings = settings_override or get_settings()
+    should_warm = (settings.environment != "test") if warm_embedder is None else warm_embedder
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    async def lifespan(app_instance: FastAPI) -> AsyncGenerator[None, None]:
         setup_logging(settings.log_level)
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         settings.vault_dir.mkdir(parents=True, exist_ok=True)
         settings.chroma_dir.mkdir(parents=True, exist_ok=True)
+
+        container = build_container(
+            settings,
+            embedder_override=embedder_override,
+            vector_store_override=vector_store_override,
+        )
+        await container.db.initialize()
+        app_instance.state.container = container
+
+        if should_warm and isinstance(container.embedder, SentenceTransformerEmbedAdapter):
+            await container.embedder.warmup()
+
+        if reconcile_on_startup:
+            report = await container.vault_service.reconcile_index()
+            logger.info(
+                "app.startup.reconciled",
+                registered_orphans=report.registered_orphan_files,
+                reindexed=report.reindexed_notes,
+                purged_chunks=report.purged_orphan_chunks,
+                purged_centroids=report.purged_orphan_centroids,
+            )
+
         logger.info(
             "app.startup",
             environment=settings.environment,
@@ -53,7 +90,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     )
     app.add_middleware(LocalhostSecurityMiddleware, settings=settings)
 
+    register_exception_handlers(app)
+
     app.include_router(health_router)
+    app.include_router(notes_router)
+    app.include_router(search_router)
     return app
 
 

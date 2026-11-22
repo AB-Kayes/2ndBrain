@@ -55,10 +55,7 @@ class LocalhostSecurityMiddleware(BaseHTTPMiddleware):
                 content={"detail": "Forbidden: CORS preflight denied"},
             )
 
-        if (
-            request.url.path.startswith("/api/")
-            and request.method.upper() in _MUTATING_METHODS
-        ):
+        if request.url.path.startswith("/api/") and request.method.upper() in _MUTATING_METHODS:
             effective_origin = _extract_origin(request)
             if not effective_origin or effective_origin not in self._allowed_origins:
                 return JSONResponse(
