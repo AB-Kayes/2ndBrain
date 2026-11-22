@@ -142,7 +142,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       active = false;
       window.removeEventListener("secondbrain:vault-updated", refresh);
     };
-  }, [pathname]);
+  }, []);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });

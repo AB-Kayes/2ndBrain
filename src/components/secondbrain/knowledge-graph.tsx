@@ -35,14 +35,14 @@ const MINIMAP_H = 128;
 const MINIMAP_PAD = 12;
 
 const TAG_PALETTE_LIGHT = [
-  "#4f46e5", // indigo
-  "#0284c7", // sky
-  "#059669", // emerald
-  "#d97706", // amber
-  "#7c3aed", // violet
-  "#0d9488", // teal
-  "#e11d48", // rose
-  "#475569", // slate
+  "#4f46e5",
+  "#0284c7",
+  "#059669",
+  "#d97706",
+  "#7c3aed",
+  "#0d9488",
+  "#e11d48",
+  "#475569",
 ];
 
 const TAG_PALETTE_DARK = [
@@ -73,23 +73,27 @@ export function KnowledgeGraphCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
+  const zoomLabelRef = useRef<HTMLSpanElement>(null);
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showMinimap, setShowMinimap] = useState(true);
-  const [zoomPct, setZoomPct] = useState(100);
 
   const simNodesRef = useRef<SimNode[]>([]);
+  const alphaRef = useRef(1.0);
   const transformRef = useRef({ x: 0, y: 0, scale: 1 });
   const minimapBoundsRef = useRef<MinimapBounds>({
-    minX: -200,
-    minY: -150,
-    scale: 0.4,
-    offsetX: 0,
-    offsetY: 0,
+    minX: -240,
+    minY: -180,
+    scale: 0.35,
+    offsetX: MINIMAP_PAD,
+    offsetY: MINIMAP_PAD,
   });
-  const minimapDraggingRef = useRef(false);
+  const minimapDragRef = useRef<{
+    active: boolean;
+    grabOffsetWorldX: number;
+    grabOffsetWorldY: number;
+  }>({ active: false, grabOffsetWorldX: 0, grabOffsetWorldY: 0 });
   const dragRef = useRef<{
     mode: "none" | "node" | "pan";
     nodeId?: string;
@@ -103,13 +107,15 @@ export function KnowledgeGraphCanvas({
   const selectedRef = useRef<string | null>(selectedNodeId);
   const showMinimapRef = useRef(showMinimap);
 
+  const updateZoomLabel = (scale: number) => {
+    if (zoomLabelRef.current) {
+      zoomLabelRef.current.textContent = `${Math.round(scale * 100)}%`;
+    }
+  };
+
   useEffect(() => {
     selectedRef.current = selectedNodeId;
   }, [selectedNodeId]);
-
-  useEffect(() => {
-    hoveredRef.current = hoveredId;
-  }, [hoveredId]);
 
   useEffect(() => {
     showMinimapRef.current = showMinimap;
@@ -151,9 +157,11 @@ export function KnowledgeGraphCanvas({
         color,
       };
     });
+    // Reheat simulation gently so layout settles quickly then idles
+    alphaRef.current = 1.0;
   }, [nodes, isDark]);
 
-  // Main animation, physics, and live minimap render loop
+  // Main animation, cooled physics, and crisp monochrome minimap loop
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -193,69 +201,75 @@ export function KnowledgeGraphCanvas({
       const byId = new Map(simNodes.map((n) => [n.id, n]));
       const dragNodeId = dragRef.current.mode === "node" ? dragRef.current.nodeId : null;
 
-      // 1. Repulsion between node pairs
-      const repulsion = 2600;
-      for (let i = 0; i < simNodes.length; i += 1) {
-        const a = simNodes[i];
-        for (let j = i + 1; j < simNodes.length; j += 1) {
-          const b = simNodes[j];
-          const dx = b.x - a.x || 0.01;
-          const dy = b.y - a.y || 0.01;
-          const distSq = Math.max(120, dx * dx + dy * dy);
-          const force = repulsion / distSq;
-          const dist = Math.sqrt(distSq);
-          const fx = (dx / dist) * force;
-          const fy = (dy / dist) * force;
-          if (a.id !== dragNodeId) {
-            a.vx -= fx;
-            a.vy -= fy;
+      // Cooled physics: run force simulation only while active (instant zero-jitter pan/zoom!)
+      if (alphaRef.current > 0.008 || dragNodeId) {
+        const alpha = dragNodeId ? Math.max(alphaRef.current, 0.35) : alphaRef.current;
+        const repulsion = 2600 * alpha;
+
+        for (let i = 0; i < simNodes.length; i += 1) {
+          const a = simNodes[i];
+          for (let j = i + 1; j < simNodes.length; j += 1) {
+            const b = simNodes[j];
+            const dx = b.x - a.x || 0.01;
+            const dy = b.y - a.y || 0.01;
+            const distSq = Math.max(120, dx * dx + dy * dy);
+            const force = repulsion / distSq;
+            const dist = Math.sqrt(distSq);
+            const fx = (dx / dist) * force;
+            const fy = (dy / dist) * force;
+            if (a.id !== dragNodeId) {
+              a.vx -= fx;
+              a.vy -= fy;
+            }
+            if (b.id !== dragNodeId) {
+              b.vx += fx;
+              b.vy += fy;
+            }
           }
-          if (b.id !== dragNodeId) {
-            b.vx += fx;
-            b.vy += fy;
+        }
+
+        for (const e of edges) {
+          const s = byId.get(e.source);
+          const t = byId.get(e.target);
+          if (!s || !t) continue;
+          const dx = t.x - s.x;
+          const dy = t.y - s.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const targetDist = e.has_wikilink ? 105 : 135;
+          const stiffness = (e.has_wikilink ? 0.036 : 0.02 * Math.max(0.4, e.weight)) * alpha;
+          const delta = (dist - targetDist) * stiffness;
+          const fx = (dx / dist) * delta;
+          const fy = (dy / dist) * delta;
+          if (s.id !== dragNodeId) {
+            s.vx += fx;
+            s.vy += fy;
+          }
+          if (t.id !== dragNodeId) {
+            t.vx -= fx;
+            t.vy -= fy;
           }
         }
-      }
 
-      // 2. Spring attraction along edges
-      for (const e of edges) {
-        const s = byId.get(e.source);
-        const t = byId.get(e.target);
-        if (!s || !t) continue;
-        const dx = t.x - s.x;
-        const dy = t.y - s.y;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const targetDist = e.has_wikilink ? 105 : 135;
-        const stiffness = e.has_wikilink ? 0.032 : 0.018 * Math.max(0.4, e.weight);
-        const delta = (dist - targetDist) * stiffness;
-        const fx = (dx / dist) * delta;
-        const fy = (dy / dist) * delta;
-        if (s.id !== dragNodeId) {
-          s.vx += fx;
-          s.vy += fy;
+        for (const n of simNodes) {
+          if (n.id === dragNodeId) {
+            n.vx = 0;
+            n.vy = 0;
+            continue;
+          }
+          n.vx += -n.x * 0.004 * alpha;
+          n.vy += -n.y * 0.004 * alpha;
+          n.vx *= 0.82;
+          n.vy *= 0.82;
+          n.x += Math.max(-16, Math.min(16, n.vx));
+          n.y += Math.max(-16, Math.min(16, n.vy));
         }
-        if (t.id !== dragNodeId) {
-          t.vx -= fx;
-          t.vy -= fy;
+
+        if (!dragNodeId) {
+          alphaRef.current *= 0.982;
         }
       }
 
-      // 3. Centering gravity & velocity integration
-      for (const n of simNodes) {
-        if (n.id === dragNodeId) {
-          n.vx = 0;
-          n.vy = 0;
-          continue;
-        }
-        n.vx += -n.x * 0.004;
-        n.vy += -n.y * 0.004;
-        n.vx *= 0.84;
-        n.vy *= 0.84;
-        n.x += Math.max(-14, Math.min(14, n.vx));
-        n.y += Math.max(-14, Math.min(14, n.vy));
-      }
-
-      // 4. Render main canvas
+      // Render main canvas
       ctx.clearRect(0, 0, width, height);
       const tf = transformRef.current;
       const focusId = hoveredRef.current ?? selectedRef.current;
@@ -265,21 +279,17 @@ export function KnowledgeGraphCanvas({
       ctx.translate(width / 2 + tf.x, height / 2 + tf.y);
       ctx.scale(tf.scale, tf.scale);
 
-      // Draw edges (solid wikilinks vs dashed AI semantic links)
       for (const e of edges) {
         const s = byId.get(e.source);
         const t = byId.get(e.target);
         if (!s || !t) continue;
 
-        const isConnectedToFocus =
-          !focusId || e.source === focusId || e.target === focusId;
+        const isConnectedToFocus = !focusId || e.source === focusId || e.target === focusId;
 
         ctx.beginPath();
         if (e.edge_type === "semantic") {
           ctx.setLineDash([5, 4]);
-          const alpha = isConnectedToFocus
-            ? Math.max(0.35, Math.min(0.9, e.weight))
-            : 0.08;
+          const alpha = isConnectedToFocus ? Math.max(0.35, Math.min(0.9, e.weight)) : 0.08;
           ctx.strokeStyle = isDark
             ? `rgba(129, 140, 248, ${alpha})`
             : `rgba(79, 70, 229, ${alpha})`;
@@ -306,7 +316,6 @@ export function KnowledgeGraphCanvas({
       }
       ctx.setLineDash([]);
 
-      // Draw nodes & crisp labels
       for (const n of simNodes) {
         const isFocused = n.id === focusId;
         const isNeighbor = Boolean(focusNeighbors?.has(n.id));
@@ -324,14 +333,12 @@ export function KnowledgeGraphCanvas({
           ctx.stroke();
         }
 
-        // Draw title labels
         if (!dimmed || tf.scale > 1.15) {
           ctx.font = `${isFocused ? "600 " : "500 "}11px "Geist Variable", ui-sans-serif, system-ui, sans-serif`;
           ctx.textAlign = "center";
           ctx.textBaseline = "top";
           ctx.fillStyle = isDark ? "#e2e8f0" : "#1e293b";
-          const label =
-            n.title.length > 26 ? `${n.title.slice(0, 24)}…` : n.title;
+          const label = n.title.length > 26 ? `${n.title.slice(0, 24)}…` : n.title;
           ctx.fillText(label, n.x, n.y + n.radius + 4);
         }
       }
@@ -339,7 +346,7 @@ export function KnowledgeGraphCanvas({
       ctx.globalAlpha = 1;
       ctx.restore();
 
-      // 5. Render synchronized Minimap showing full graph + active viewport frame
+      // Render monochrome Minimap (anchored to graph bounds for 1:1 non-wobbling drag!)
       const mmCanvas = minimapRef.current;
       if (showMinimapRef.current && mmCanvas) {
         const dpr = window.devicePixelRatio || 1;
@@ -354,92 +361,97 @@ export function KnowledgeGraphCanvas({
           mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           mctx.clearRect(0, 0, MINIMAP_W, MINIMAP_H);
 
-          // Active viewport rectangle in simulation world coordinates
+          // Active viewport rectangle in simulation world coords
           const viewLeft = (-width / 2 - tf.x) / tf.scale;
           const viewRight = (width / 2 - tf.x) / tf.scale;
           const viewTop = (-height / 2 - tf.y) / tf.scale;
           const viewBottom = (height / 2 - tf.y) / tf.scale;
 
-          let minX = viewLeft;
-          let maxX = viewRight;
-          let minY = viewTop;
-          let maxY = viewBottom;
+          // Keep bounds locked while dragging minimap so pointer tracks 1:1 with zero drift
+          if (!minimapDragRef.current.active) {
+            let gMinX = Infinity;
+            let gMaxX = -Infinity;
+            let gMinY = Infinity;
+            let gMaxY = -Infinity;
 
-          for (const n of simNodes) {
-            minX = Math.min(minX, n.x - 40);
-            maxX = Math.max(maxX, n.x + 40);
-            minY = Math.min(minY, n.y - 40);
-            maxY = Math.max(maxY, n.y + 40);
+            for (const n of simNodes) {
+              if (n.x < gMinX) gMinX = n.x;
+              if (n.x > gMaxX) gMaxX = n.x;
+              if (n.y < gMinY) gMinY = n.y;
+              if (n.y > gMaxY) gMaxY = n.y;
+            }
+            if (!Number.isFinite(gMinX)) {
+              gMinX = -200;
+              gMaxX = 200;
+              gMinY = -140;
+              gMaxY = 140;
+            }
+
+            // Generous margin around the graph so viewport box sits naturally inside minimap
+            const padX = Math.max(140, (gMaxX - gMinX) * 0.25);
+            const padY = Math.max(110, (gMaxY - gMinY) * 0.25);
+            const minX = Math.min(gMinX - padX, viewLeft - 20);
+            const maxX = Math.max(gMaxX + padX, viewRight + 20);
+            const minY = Math.min(gMinY - padY, viewTop - 20);
+            const maxY = Math.max(gMaxY + padY, viewBottom + 20);
+
+            const spanX = Math.max(260, maxX - minX);
+            const spanY = Math.max(180, maxY - minY);
+            const usableW = MINIMAP_W - MINIMAP_PAD * 2;
+            const usableH = MINIMAP_H - MINIMAP_PAD * 2;
+            const mScale = Math.min(usableW / spanX, usableH / spanY);
+            const offsetX = MINIMAP_PAD + (usableW - spanX * mScale) / 2;
+            const offsetY = MINIMAP_PAD + (usableH - spanY * mScale) / 2;
+
+            minimapBoundsRef.current = { minX, minY, scale: mScale, offsetX, offsetY };
           }
 
-          const spanX = Math.max(240, maxX - minX);
-          const spanY = Math.max(160, maxY - minY);
-          const usableW = MINIMAP_W - MINIMAP_PAD * 2;
-          const usableH = MINIMAP_H - MINIMAP_PAD * 2;
-          const mScale = Math.min(usableW / spanX, usableH / spanY);
-          const offsetX = MINIMAP_PAD + (usableW - spanX * mScale) / 2;
-          const offsetY = MINIMAP_PAD + (usableH - spanY * mScale) / 2;
+          const b = minimapBoundsRef.current;
+          const toMmX = (wx: number) => b.offsetX + (wx - b.minX) * b.scale;
+          const toMmY = (wy: number) => b.offsetY + (wy - b.minY) * b.scale;
 
-          minimapBoundsRef.current = {
-            minX,
-            minY,
-            scale: mScale,
-            offsetX,
-            offsetY,
-          };
-
-          const toMmX = (wx: number) => offsetX + (wx - minX) * mScale;
-          const toMmY = (wy: number) => offsetY + (wy - minY) * mScale;
-
-          // Miniature edges
+          // Monochrome hairline edges
+          mctx.strokeStyle = isDark
+            ? "rgba(226, 232, 240, 0.16)"
+            : "rgba(15, 23, 42, 0.14)";
+          mctx.lineWidth = 0.8;
+          mctx.beginPath();
           for (const e of edges) {
             const s = byId.get(e.source);
             const t = byId.get(e.target);
             if (!s || !t) continue;
-            mctx.beginPath();
-            mctx.strokeStyle =
-              e.edge_type === "semantic"
-                ? isDark
-                  ? "rgba(129, 140, 248, 0.35)"
-                  : "rgba(79, 70, 229, 0.32)"
-                : e.edge_type === "both"
-                  ? isDark
-                    ? "rgba(52, 211, 153, 0.5)"
-                    : "rgba(5, 150, 105, 0.45)"
-                  : isDark
-                    ? "rgba(203, 213, 225, 0.3)"
-                    : "rgba(51, 65, 85, 0.25)";
-            mctx.lineWidth = 0.85;
             mctx.moveTo(toMmX(s.x), toMmY(s.y));
             mctx.lineTo(toMmX(t.x), toMmY(t.y));
-            mctx.stroke();
           }
+          mctx.stroke();
 
-          // Miniature nodes
+          // Monochrome node dots
+          const baseDotColor = isDark
+            ? "rgba(226, 232, 240, 0.52)"
+            : "rgba(15, 23, 42, 0.48)";
+          const activeDotColor = isDark ? "#f8fafc" : "#0f172a";
+
           for (const n of simNodes) {
             const isSelected = n.id === selectedRef.current || n.id === hoveredRef.current;
             mctx.beginPath();
-            mctx.arc(toMmX(n.x), toMmY(n.y), isSelected ? 3.2 : 2.2, 0, Math.PI * 2);
-            mctx.fillStyle = n.color;
+            mctx.arc(toMmX(n.x), toMmY(n.y), isSelected ? 3.0 : 2.0, 0, Math.PI * 2);
+            mctx.fillStyle = isSelected ? activeDotColor : baseDotColor;
             mctx.fill();
-            if (isSelected) {
-              mctx.lineWidth = 1.2;
-              mctx.strokeStyle = isDark ? "#ffffff" : "#0f172a";
-              mctx.stroke();
-            }
           }
 
-          // Active viewport indicator rectangle
+          // Monochrome viewport frame (clamped neatly inside minimap borders)
           const vx = toMmX(viewLeft);
           const vy = toMmY(viewTop);
-          const vw = (viewRight - viewLeft) * mScale;
-          const vh = (viewBottom - viewTop) * mScale;
+          const vw = (viewRight - viewLeft) * b.scale;
+          const vh = (viewBottom - viewTop) * b.scale;
 
           mctx.fillStyle = isDark
-            ? "rgba(129, 140, 248, 0.14)"
-            : "rgba(79, 70, 229, 0.10)";
-          mctx.strokeStyle = isDark ? "#818cf8" : "#4f46e5";
-          mctx.lineWidth = 1.3;
+            ? "rgba(248, 250, 252, 0.08)"
+            : "rgba(15, 23, 42, 0.06)";
+          mctx.strokeStyle = isDark
+            ? "rgba(248, 250, 252, 0.72)"
+            : "rgba(15, 23, 42, 0.72)";
+          mctx.lineWidth = 1.25;
           mctx.fillRect(vx, vy, vw, vh);
           mctx.strokeRect(vx, vy, vw, vh);
         }
@@ -485,6 +497,7 @@ export function KnowledgeGraphCanvas({
     const hit = hitTestNode(world.x, world.y);
     e.currentTarget.setPointerCapture(e.pointerId);
     if (hit) {
+      alphaRef.current = Math.max(alphaRef.current, 0.45);
       dragRef.current = {
         mode: "node",
         nodeId: hit.id,
@@ -495,6 +508,7 @@ export function KnowledgeGraphCanvas({
         moved: false,
       };
     } else {
+      e.currentTarget.style.cursor = "grabbing";
       dragRef.current = {
         mode: "pan",
         startX: e.clientX,
@@ -509,9 +523,9 @@ export function KnowledgeGraphCanvas({
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
     if (drag.mode === "node" && drag.nodeId) {
-      const dx = Math.abs(e.clientX - drag.startX);
-      const dy = Math.abs(e.clientY - drag.startY);
-      if (dx > 3 || dy > 3) drag.moved = true;
+      if (Math.abs(e.clientX - drag.startX) > 3 || Math.abs(e.clientY - drag.startY) > 3) {
+        drag.moved = true;
+      }
       const world = screenToWorld(e.clientX, e.clientY);
       const node = simNodesRef.current.find((n) => n.id === drag.nodeId);
       if (node) {
@@ -524,7 +538,7 @@ export function KnowledgeGraphCanvas({
     if (drag.mode === "pan") {
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
       transformRef.current.x = drag.origTx + dx;
       transformRef.current.y = drag.origTy + dy;
       return;
@@ -532,10 +546,14 @@ export function KnowledgeGraphCanvas({
 
     const world = screenToWorld(e.clientX, e.clientY);
     const hit = hitTestNode(world.x, world.y);
-    setHoveredId(hit?.id ?? null);
+    const nextHover = hit?.id ?? null;
+    if (hoveredRef.current !== nextHover) {
+      hoveredRef.current = nextHover;
+      e.currentTarget.style.cursor = nextHover ? "pointer" : "grab";
+    }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
     if (!drag.moved) {
       if (drag.mode === "node" && drag.nodeId) {
@@ -545,52 +563,102 @@ export function KnowledgeGraphCanvas({
       }
     }
     dragRef.current = { mode: "none", startX: 0, startY: 0, origTx: 0, origTy: 0, moved: false };
+    e.currentTarget.style.cursor = hoveredRef.current ? "pointer" : "grab";
   };
 
+  // Snappy cursor-anchored wheel zoom with zero React re-renders
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.91;
-    const next = Math.max(0.35, Math.min(3.0, transformRef.current.scale * factor));
-    transformRef.current.scale = next;
-    setZoomPct(Math.round(next * 100));
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const tf = transformRef.current;
+
+    const clampedDelta = Math.max(-180, Math.min(180, e.deltaY));
+    const factor = Math.exp(-clampedDelta * 0.0024);
+    const nextScale = Math.max(0.28, Math.min(3.5, tf.scale * factor));
+    const ratio = nextScale / tf.scale;
+
+    // Anchor zoom directly under the mouse pointer
+    const cx = e.clientX - rect.left - rect.width / 2;
+    const cy = e.clientY - rect.top - rect.height / 2;
+    tf.x = cx - (cx - tf.x) * ratio;
+    tf.y = cy - (cy - tf.y) * ratio;
+    tf.scale = nextScale;
+    updateZoomLabel(nextScale);
   };
 
-  // Interactive Minimap click/drag pans the main canvas to the clicked world coordinate
-  const panViewportFromMinimap = (clientX: number, clientY: number) => {
+  // Convert minimap pointer position to world coordinates
+  const minimapClientToWorld = (clientX: number, clientY: number) => {
     const mm = minimapRef.current;
-    if (!mm) return;
+    if (!mm) return { x: 0, y: 0 };
     const rect = mm.getBoundingClientRect();
-    const mx = clientX - rect.left;
-    const my = clientY - rect.top;
     const b = minimapBoundsRef.current;
-    const worldX = b.minX + (mx - b.offsetX) / b.scale;
-    const worldY = b.minY + (my - b.offsetY) / b.scale;
-    transformRef.current.x = -worldX * transformRef.current.scale;
-    transformRef.current.y = -worldY * transformRef.current.scale;
+    return {
+      x: b.minX + (clientX - rect.left - b.offsetX) / b.scale,
+      y: b.minY + (clientY - rect.top - b.offsetY) / b.scale,
+    };
   };
 
   const handleMinimapPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    minimapDraggingRef.current = true;
-    panViewportFromMinimap(e.clientX, e.clientY);
+    const world = minimapClientToWorld(e.clientX, e.clientY);
+    const tf = transformRef.current;
+    const container = containerRef.current;
+    const w = container?.clientWidth || 800;
+    const h = container?.clientHeight || 540;
+
+    const viewCenterX = -tf.x / tf.scale;
+    const viewCenterY = -tf.y / tf.scale;
+    const halfW = w / 2 / tf.scale;
+    const halfH = h / 2 / tf.scale;
+
+    const clickedInsideViewport =
+      Math.abs(world.x - viewCenterX) <= halfW && Math.abs(world.y - viewCenterY) <= halfH;
+
+    if (clickedInsideViewport) {
+      // Grab the viewport frame cleanly with zero jump!
+      minimapDragRef.current = {
+        active: true,
+        grabOffsetWorldX: world.x - viewCenterX,
+        grabOffsetWorldY: world.y - viewCenterY,
+      };
+    } else {
+      // Snap-center immediately to clicked area, then allow smooth drag
+      minimapDragRef.current = {
+        active: true,
+        grabOffsetWorldX: 0,
+        grabOffsetWorldY: 0,
+      };
+      tf.x = -world.x * tf.scale;
+      tf.y = -world.y * tf.scale;
+    }
   };
 
   const handleMinimapPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!minimapDraggingRef.current) return;
+    const drag = minimapDragRef.current;
+    if (!drag.active) return;
     e.stopPropagation();
-    panViewportFromMinimap(e.clientX, e.clientY);
+    const world = minimapClientToWorld(e.clientX, e.clientY);
+    const tf = transformRef.current;
+    tf.x = -(world.x - drag.grabOffsetWorldX) * tf.scale;
+    tf.y = -(world.y - drag.grabOffsetWorldY) * tf.scale;
   };
 
   const handleMinimapPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.stopPropagation();
-    minimapDraggingRef.current = false;
+    minimapDragRef.current.active = false;
   };
 
   const zoomBy = (factor: number) => {
-    const next = Math.max(0.35, Math.min(3.0, transformRef.current.scale * factor));
-    transformRef.current.scale = next;
-    setZoomPct(Math.round(next * 100));
+    const tf = transformRef.current;
+    const next = Math.max(0.28, Math.min(3.5, tf.scale * factor));
+    const ratio = next / tf.scale;
+    tf.x *= ratio;
+    tf.y *= ratio;
+    tf.scale = next;
+    updateZoomLabel(next);
   };
 
   const fitView = () => {
@@ -598,7 +666,7 @@ export function KnowledgeGraphCanvas({
     const container = containerRef.current;
     if (!container || simNodes.length === 0) {
       transformRef.current = { x: 0, y: 0, scale: 1 };
-      setZoomPct(100);
+      updateZoomLabel(1);
       return;
     }
     let minX = Infinity;
@@ -615,7 +683,7 @@ export function KnowledgeGraphCanvas({
     const spanY = Math.max(160, maxY - minY);
     const w = container.clientWidth || 800;
     const h = container.clientHeight || 540;
-    const fitScale = Math.max(0.35, Math.min(1.6, Math.min((w - 80) / spanX, (h - 80) / spanY)));
+    const fitScale = Math.max(0.28, Math.min(1.6, Math.min((w - 80) / spanX, (h - 80) / spanY)));
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
     transformRef.current = {
@@ -623,7 +691,7 @@ export function KnowledgeGraphCanvas({
       y: -centerY * fitScale,
       scale: fitScale,
     };
-    setZoomPct(Math.round(fitScale * 100));
+    updateZoomLabel(fitScale);
   };
 
   return (
@@ -633,8 +701,9 @@ export function KnowledgeGraphCanvas({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onDoubleClick={fitView}
         onWheel={handleWheel}
-        className={hoveredId ? "h-full w-full cursor-pointer" : "h-full w-full cursor-grab"}
+        className="h-full w-full cursor-grab"
       />
 
       {/* Legend Overlay (Bottom Left) */}
@@ -653,13 +722,13 @@ export function KnowledgeGraphCanvas({
         </span>
       </div>
 
-      {/* Interactive Minimap + Zoom Controls Stack (Bottom Right) */}
+      {/* Monochrome Minimap + Zoom Controls Stack (Bottom Right) */}
       <div className="absolute right-3 bottom-3 flex flex-col items-end gap-2">
         {showMinimap && (
-          <div className="overflow-hidden rounded-md border border-border bg-background/92 shadow-xs backdrop-blur-xs">
+          <div className="overflow-hidden rounded-md border border-border bg-background/94 shadow-xs backdrop-blur-xs">
             <div className="flex items-center justify-between border-b border-border/70 px-2 py-1 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground">
               <span>Minimap</span>
-              <span>{zoomPct}%</span>
+              <span ref={zoomLabelRef}>100%</span>
             </div>
             <canvas
               ref={minimapRef}
@@ -668,13 +737,13 @@ export function KnowledgeGraphCanvas({
               onPointerDown={handleMinimapPointerDown}
               onPointerMove={handleMinimapPointerMove}
               onPointerUp={handleMinimapPointerUp}
-              title="Click or drag to pan graph viewport"
-              className="block cursor-crosshair"
+              title="Click or drag viewport box to pan"
+              className="block cursor-move"
             />
           </div>
         )}
 
-        <div className="flex items-center gap-1 rounded-md border border-border bg-background/92 p-1 backdrop-blur-xs">
+        <div className="flex items-center gap-1 rounded-md border border-border bg-background/94 p-1 backdrop-blur-xs">
           <Button
             size="icon-sm"
             variant={showMinimap ? "secondary" : "ghost"}
@@ -684,13 +753,13 @@ export function KnowledgeGraphCanvas({
           >
             <MapIcon className="h-3.5 w-3.5" />
           </Button>
-          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(1.2)} aria-label="Zoom in" title="Zoom in">
+          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(1.25)} aria-label="Zoom in" title="Zoom in">
             <Plus className="h-3.5 w-3.5" />
           </Button>
-          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(0.82)} aria-label="Zoom out" title="Zoom out">
+          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(0.8)} aria-label="Zoom out" title="Zoom out">
             <Minus className="h-3.5 w-3.5" />
           </Button>
-          <Button size="icon-sm" variant="ghost" onClick={fitView} aria-label="Fit graph to view" title="Fit graph to view">
+          <Button size="icon-sm" variant="ghost" onClick={fitView} aria-label="Fit graph to view" title="Fit graph to view (or double-click canvas)">
             <Maximize2 className="h-3.5 w-3.5" />
           </Button>
         </div>
