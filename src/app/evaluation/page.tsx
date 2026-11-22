@@ -142,14 +142,16 @@ export default function EvaluationLabPage() {
       for (const r of revs.items) claimDrafts[r.id] = r.claims;
       setLocalClaimsByReview(claimDrafts);
 
-      if (!groundQuestionId && qs.items.length > 0) setGroundQuestionId(qs.items[0].id);
-      if (!timingQId && qs.items.length > 0) setTimingQId(qs.items[0].id);
+      if (qs.items.length > 0) {
+        setGroundQuestionId((prev) => prev || qs.items[0].id);
+        setTimingQId((prev) => prev || qs.items[0].id);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load Evaluation Lab");
     } finally {
       setLoading(false);
     }
-  }, [groundQuestionId, timingQId]);
+  }, []);
 
   useEffect(() => {
     void loadAll();

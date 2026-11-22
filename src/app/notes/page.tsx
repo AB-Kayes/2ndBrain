@@ -136,14 +136,40 @@ function NotesWorkspaceInner() {
     }
   }, []);
 
+  // Load note detail ONLY when urlNoteId actually changes (prevents infinite fetch loop).
   useEffect(() => {
-    if (urlNoteId) {
-      void loadDetail(urlNoteId);
-    } else if (notes.length > 0 && !selectedNote) {
-      const firstId = notes[0].id;
-      router.replace(`/notes?note=${encodeURIComponent(firstId)}`);
+    if (!urlNoteId) return;
+    let cancelled = false;
+    setLoadingDetail(true);
+    getNoteDetail(urlNoteId)
+      .then((detail) => {
+        if (cancelled) return;
+        setSelectedNote(detail);
+        setDraftTitle(detail.title);
+        setDraftContent(detail.raw_content);
+        if (detail.file_type === "pdf") {
+          setViewMode("read");
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        toast.error(err instanceof Error ? err.message : "Failed to load note");
+        setSelectedNote(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDetail(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [urlNoteId]);
+
+  // Auto-select the first available note only when no ?note= is present in the URL.
+  useEffect(() => {
+    if (!urlNoteId && notes.length > 0) {
+      router.replace(`/notes?note=${encodeURIComponent(notes[0].id)}`);
     }
-  }, [urlNoteId, notes, selectedNote, loadDetail, router]);
+  }, [urlNoteId, notes, router]);
 
   const selectNote = (noteId: string, chunkIdx?: number | null) => {
     const sp = new URLSearchParams();
@@ -151,7 +177,12 @@ function NotesWorkspaceInner() {
     if (chunkIdx !== undefined && chunkIdx !== null) {
       sp.set("chunk", String(chunkIdx));
     }
-    router.push(`/notes?${sp.toString()}`);
+    const targetUrl = `/notes?${sp.toString()}`;
+    if (noteId === urlNoteId && (chunkIdx ?? null) === urlChunkIdx) {
+      void loadDetail(noteId);
+      return;
+    }
+    router.push(targetUrl);
   };
 
   const isDirty =

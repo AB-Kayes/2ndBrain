@@ -28,6 +28,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { useDebounce } from "@/hooks/use-debounce";
 import {
   explainConnection,
   listConnections,
@@ -46,6 +47,7 @@ export default function ConnectionsPage() {
   const [loading, setLoading] = useState(true);
 
   const [threshold, setThreshold] = useState(0.42);
+  const debouncedThreshold = useDebounce(threshold, 200);
   const [hiddenOnly, setHiddenOnly] = useState(true);
   const [selectedTag, setSelectedTag] = useState("__all__");
   const [stratum, setStratum] = useState<"__all__" | ConnectionStratum>("__all__");
@@ -60,7 +62,7 @@ export default function ConnectionsPage() {
       try {
         const [connRes, tagRes] = await Promise.all([
           listConnections({
-            threshold,
+            threshold: debouncedThreshold,
             hidden_only: hiddenOnly,
             tag: selectedTag === "__all__" ? null : selectedTag,
             stratum: stratum === "__all__" ? null : stratum,
@@ -76,7 +78,7 @@ export default function ConnectionsPage() {
         setLoading(false);
       }
     },
-    [threshold, hiddenOnly, selectedTag, stratum]
+    [debouncedThreshold, hiddenOnly, selectedTag, stratum]
   );
 
   useEffect(() => {

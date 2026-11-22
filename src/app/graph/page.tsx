@@ -26,6 +26,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { useDebounce } from "@/hooks/use-debounce";
 import {
   getKnowledgeGraph,
   listTags,
@@ -39,6 +40,7 @@ export default function GraphPage() {
   const [loading, setLoading] = useState(true);
 
   const [threshold, setThreshold] = useState(0.42);
+  const debouncedThreshold = useDebounce(threshold, 200);
   const [includeWikilinks, setIncludeWikilinks] = useState(true);
   const [includeSemantic, setIncludeSemantic] = useState(true);
   const [selectedTag, setSelectedTag] = useState("__all__");
@@ -49,7 +51,7 @@ export default function GraphPage() {
     try {
       const [gRes, tRes] = await Promise.all([
         getKnowledgeGraph({
-          semantic_threshold: threshold,
+          semantic_threshold: debouncedThreshold,
           include_wikilinks: includeWikilinks,
           include_semantic: includeSemantic,
           tag: selectedTag === "__all__" ? null : selectedTag,
@@ -63,7 +65,7 @@ export default function GraphPage() {
     } finally {
       setLoading(false);
     }
-  }, [threshold, includeWikilinks, includeSemantic, selectedTag]);
+  }, [debouncedThreshold, includeWikilinks, includeSemantic, selectedTag]);
 
   useEffect(() => {
     void loadGraph();

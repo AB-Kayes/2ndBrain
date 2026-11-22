@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
+import { useDebounce } from "@/hooks/use-debounce";
 import {
   deleteInsight,
   generateInsights,
@@ -34,6 +35,7 @@ export default function InsightsPage() {
   const [clusters, setClusters] = useState<ClusterPreview[]>([]);
   const [insights, setInsights] = useState<InsightItem[]>([]);
   const [distanceThreshold, setDistanceThreshold] = useState(0.55);
+  const debouncedDistance = useDebounce(distanceThreshold, 200);
   const [loading, setLoading] = useState(true);
   const [generatingKey, setGeneratingKey] = useState<string | null>(null);
 
@@ -41,7 +43,7 @@ export default function InsightsPage() {
     setLoading(true);
     try {
       const [clRes, insRes] = await Promise.all([
-        previewInsightClusters({ distance_threshold: distanceThreshold, max_clusters: 8 }),
+        previewInsightClusters({ distance_threshold: debouncedDistance, max_clusters: 8 }),
         listInsights(50),
       ]);
       setClusters(clRes.clusters);
@@ -51,7 +53,7 @@ export default function InsightsPage() {
     } finally {
       setLoading(false);
     }
-  }, [distanceThreshold]);
+  }, [debouncedDistance]);
 
   useEffect(() => {
     void loadAll();
