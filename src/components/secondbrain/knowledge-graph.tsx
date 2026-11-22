@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "next-themes";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { Map as MapIcon, Maximize2, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { GraphEdge, GraphNode } from "@/lib/api";
 
@@ -15,12 +15,24 @@ interface SimNode extends GraphNode {
   color: string;
 }
 
+interface MinimapBounds {
+  minX: number;
+  minY: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 interface KnowledgeGraphProps {
   nodes: GraphNode[];
   edges: GraphEdge[];
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string | null) => void;
 }
+
+const MINIMAP_W = 192;
+const MINIMAP_H = 128;
+const MINIMAP_PAD = 12;
 
 const TAG_PALETTE_LIGHT = [
   "#4f46e5", // indigo
@@ -60,12 +72,24 @@ export function KnowledgeGraphCanvas({
 }: KnowledgeGraphProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const minimapRef = useRef<HTMLCanvasElement>(null);
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [showMinimap, setShowMinimap] = useState(true);
+  const [zoomPct, setZoomPct] = useState(100);
+
   const simNodesRef = useRef<SimNode[]>([]);
   const transformRef = useRef({ x: 0, y: 0, scale: 1 });
+  const minimapBoundsRef = useRef<MinimapBounds>({
+    minX: -200,
+    minY: -150,
+    scale: 0.4,
+    offsetX: 0,
+    offsetY: 0,
+  });
+  const minimapDraggingRef = useRef(false);
   const dragRef = useRef<{
     mode: "none" | "node" | "pan";
     nodeId?: string;
@@ -77,6 +101,7 @@ export function KnowledgeGraphCanvas({
   }>({ mode: "none", startX: 0, startY: 0, origTx: 0, origTy: 0, moved: false });
   const hoveredRef = useRef<string | null>(null);
   const selectedRef = useRef<string | null>(selectedNodeId);
+  const showMinimapRef = useRef(showMinimap);
 
   useEffect(() => {
     selectedRef.current = selectedNodeId;
@@ -85,6 +110,10 @@ export function KnowledgeGraphCanvas({
   useEffect(() => {
     hoveredRef.current = hoveredId;
   }, [hoveredId]);
+
+  useEffect(() => {
+    showMinimapRef.current = showMinimap;
+  }, [showMinimap]);
 
   // Adjacency map for neighborhood highlighting
   const adjacency = useMemo(() => {
@@ -110,9 +139,7 @@ export function KnowledgeGraphCanvas({
       const angle = (idx / count) * Math.PI * 2;
       const color =
         node.primary_tag === "untagged"
-          ? isDark
-            ? "#64748b"
-            : "#64748b"
+          ? "#64748b"
           : palette[hashString(node.primary_tag) % palette.length];
       return {
         ...node,
@@ -126,7 +153,7 @@ export function KnowledgeGraphCanvas({
     });
   }, [nodes, isDark]);
 
-  // Main animation & physics loop
+  // Main animation, physics, and live minimap render loop
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -146,6 +173,14 @@ export function KnowledgeGraphCanvas({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const mm = minimapRef.current;
+      if (mm) {
+        mm.width = Math.floor(MINIMAP_W * dpr);
+        mm.height = Math.floor(MINIMAP_H * dpr);
+        mm.style.width = `${MINIMAP_W}px`;
+        mm.style.height = `${MINIMAP_H}px`;
+      }
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -220,7 +255,7 @@ export function KnowledgeGraphCanvas({
         n.y += Math.max(-14, Math.min(14, n.vy));
       }
 
-      // 4. Render frame
+      // 4. Render main canvas
       ctx.clearRect(0, 0, width, height);
       const tf = transformRef.current;
       const focusId = hoveredRef.current ?? selectedRef.current;
@@ -303,6 +338,113 @@ export function KnowledgeGraphCanvas({
 
       ctx.globalAlpha = 1;
       ctx.restore();
+
+      // 5. Render synchronized Minimap showing full graph + active viewport frame
+      const mmCanvas = minimapRef.current;
+      if (showMinimapRef.current && mmCanvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const targetW = Math.floor(MINIMAP_W * dpr);
+        const targetH = Math.floor(MINIMAP_H * dpr);
+        if (mmCanvas.width !== targetW || mmCanvas.height !== targetH) {
+          mmCanvas.width = targetW;
+          mmCanvas.height = targetH;
+        }
+        const mctx = mmCanvas.getContext("2d");
+        if (mctx) {
+          mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          mctx.clearRect(0, 0, MINIMAP_W, MINIMAP_H);
+
+          // Active viewport rectangle in simulation world coordinates
+          const viewLeft = (-width / 2 - tf.x) / tf.scale;
+          const viewRight = (width / 2 - tf.x) / tf.scale;
+          const viewTop = (-height / 2 - tf.y) / tf.scale;
+          const viewBottom = (height / 2 - tf.y) / tf.scale;
+
+          let minX = viewLeft;
+          let maxX = viewRight;
+          let minY = viewTop;
+          let maxY = viewBottom;
+
+          for (const n of simNodes) {
+            minX = Math.min(minX, n.x - 40);
+            maxX = Math.max(maxX, n.x + 40);
+            minY = Math.min(minY, n.y - 40);
+            maxY = Math.max(maxY, n.y + 40);
+          }
+
+          const spanX = Math.max(240, maxX - minX);
+          const spanY = Math.max(160, maxY - minY);
+          const usableW = MINIMAP_W - MINIMAP_PAD * 2;
+          const usableH = MINIMAP_H - MINIMAP_PAD * 2;
+          const mScale = Math.min(usableW / spanX, usableH / spanY);
+          const offsetX = MINIMAP_PAD + (usableW - spanX * mScale) / 2;
+          const offsetY = MINIMAP_PAD + (usableH - spanY * mScale) / 2;
+
+          minimapBoundsRef.current = {
+            minX,
+            minY,
+            scale: mScale,
+            offsetX,
+            offsetY,
+          };
+
+          const toMmX = (wx: number) => offsetX + (wx - minX) * mScale;
+          const toMmY = (wy: number) => offsetY + (wy - minY) * mScale;
+
+          // Miniature edges
+          for (const e of edges) {
+            const s = byId.get(e.source);
+            const t = byId.get(e.target);
+            if (!s || !t) continue;
+            mctx.beginPath();
+            mctx.strokeStyle =
+              e.edge_type === "semantic"
+                ? isDark
+                  ? "rgba(129, 140, 248, 0.35)"
+                  : "rgba(79, 70, 229, 0.32)"
+                : e.edge_type === "both"
+                  ? isDark
+                    ? "rgba(52, 211, 153, 0.5)"
+                    : "rgba(5, 150, 105, 0.45)"
+                  : isDark
+                    ? "rgba(203, 213, 225, 0.3)"
+                    : "rgba(51, 65, 85, 0.25)";
+            mctx.lineWidth = 0.85;
+            mctx.moveTo(toMmX(s.x), toMmY(s.y));
+            mctx.lineTo(toMmX(t.x), toMmY(t.y));
+            mctx.stroke();
+          }
+
+          // Miniature nodes
+          for (const n of simNodes) {
+            const isSelected = n.id === selectedRef.current || n.id === hoveredRef.current;
+            mctx.beginPath();
+            mctx.arc(toMmX(n.x), toMmY(n.y), isSelected ? 3.2 : 2.2, 0, Math.PI * 2);
+            mctx.fillStyle = n.color;
+            mctx.fill();
+            if (isSelected) {
+              mctx.lineWidth = 1.2;
+              mctx.strokeStyle = isDark ? "#ffffff" : "#0f172a";
+              mctx.stroke();
+            }
+          }
+
+          // Active viewport indicator rectangle
+          const vx = toMmX(viewLeft);
+          const vy = toMmY(viewTop);
+          const vw = (viewRight - viewLeft) * mScale;
+          const vh = (viewBottom - viewTop) * mScale;
+
+          mctx.fillStyle = isDark
+            ? "rgba(129, 140, 248, 0.14)"
+            : "rgba(79, 70, 229, 0.10)";
+          mctx.strokeStyle = isDark ? "#818cf8" : "#4f46e5";
+          mctx.lineWidth = 1.3;
+          mctx.fillRect(vx, vy, vw, vh);
+          mctx.strokeRect(vx, vy, vw, vh);
+        }
+      }
+
       rafId = requestAnimationFrame(tick);
     };
 
@@ -410,17 +552,78 @@ export function KnowledgeGraphCanvas({
     const factor = e.deltaY < 0 ? 1.1 : 0.91;
     const next = Math.max(0.35, Math.min(3.0, transformRef.current.scale * factor));
     transformRef.current.scale = next;
+    setZoomPct(Math.round(next * 100));
+  };
+
+  // Interactive Minimap click/drag pans the main canvas to the clicked world coordinate
+  const panViewportFromMinimap = (clientX: number, clientY: number) => {
+    const mm = minimapRef.current;
+    if (!mm) return;
+    const rect = mm.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const b = minimapBoundsRef.current;
+    const worldX = b.minX + (mx - b.offsetX) / b.scale;
+    const worldY = b.minY + (my - b.offsetY) / b.scale;
+    transformRef.current.x = -worldX * transformRef.current.scale;
+    transformRef.current.y = -worldY * transformRef.current.scale;
+  };
+
+  const handleMinimapPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    minimapDraggingRef.current = true;
+    panViewportFromMinimap(e.clientX, e.clientY);
+  };
+
+  const handleMinimapPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!minimapDraggingRef.current) return;
+    e.stopPropagation();
+    panViewportFromMinimap(e.clientX, e.clientY);
+  };
+
+  const handleMinimapPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.stopPropagation();
+    minimapDraggingRef.current = false;
   };
 
   const zoomBy = (factor: number) => {
-    transformRef.current.scale = Math.max(
-      0.35,
-      Math.min(3.0, transformRef.current.scale * factor)
-    );
+    const next = Math.max(0.35, Math.min(3.0, transformRef.current.scale * factor));
+    transformRef.current.scale = next;
+    setZoomPct(Math.round(next * 100));
   };
 
-  const resetView = () => {
-    transformRef.current = { x: 0, y: 0, scale: 1 };
+  const fitView = () => {
+    const simNodes = simNodesRef.current;
+    const container = containerRef.current;
+    if (!container || simNodes.length === 0) {
+      transformRef.current = { x: 0, y: 0, scale: 1 };
+      setZoomPct(100);
+      return;
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const n of simNodes) {
+      minX = Math.min(minX, n.x - 45);
+      maxX = Math.max(maxX, n.x + 45);
+      minY = Math.min(minY, n.y - 45);
+      maxY = Math.max(maxY, n.y + 45);
+    }
+    const spanX = Math.max(200, maxX - minX);
+    const spanY = Math.max(160, maxY - minY);
+    const w = container.clientWidth || 800;
+    const h = container.clientHeight || 540;
+    const fitScale = Math.max(0.35, Math.min(1.6, Math.min((w - 80) / spanX, (h - 80) / spanY)));
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    transformRef.current = {
+      x: -centerX * fitScale,
+      y: -centerY * fitScale,
+      scale: fitScale,
+    };
+    setZoomPct(Math.round(fitScale * 100));
   };
 
   return (
@@ -450,17 +653,47 @@ export function KnowledgeGraphCanvas({
         </span>
       </div>
 
-      {/* Zoom Controls (Bottom Right) */}
-      <div className="absolute right-3 bottom-3 flex items-center gap-1 rounded-md border border-border bg-background/90 p-1 backdrop-blur-xs">
-        <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(1.2)} aria-label="Zoom in">
-          <Plus className="h-3.5 w-3.5" />
-        </Button>
-        <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(0.82)} aria-label="Zoom out">
-          <Minus className="h-3.5 w-3.5" />
-        </Button>
-        <Button size="icon-sm" variant="ghost" onClick={resetView} aria-label="Reset graph view">
-          <Maximize2 className="h-3.5 w-3.5" />
-        </Button>
+      {/* Interactive Minimap + Zoom Controls Stack (Bottom Right) */}
+      <div className="absolute right-3 bottom-3 flex flex-col items-end gap-2">
+        {showMinimap && (
+          <div className="overflow-hidden rounded-md border border-border bg-background/92 shadow-xs backdrop-blur-xs">
+            <div className="flex items-center justify-between border-b border-border/70 px-2 py-1 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground">
+              <span>Minimap</span>
+              <span>{zoomPct}%</span>
+            </div>
+            <canvas
+              ref={minimapRef}
+              width={MINIMAP_W}
+              height={MINIMAP_H}
+              onPointerDown={handleMinimapPointerDown}
+              onPointerMove={handleMinimapPointerMove}
+              onPointerUp={handleMinimapPointerUp}
+              title="Click or drag to pan graph viewport"
+              className="block cursor-crosshair"
+            />
+          </div>
+        )}
+
+        <div className="flex items-center gap-1 rounded-md border border-border bg-background/92 p-1 backdrop-blur-xs">
+          <Button
+            size="icon-sm"
+            variant={showMinimap ? "secondary" : "ghost"}
+            onClick={() => setShowMinimap((v) => !v)}
+            aria-label="Toggle minimap"
+            title={showMinimap ? "Hide minimap" : "Show minimap"}
+          >
+            <MapIcon className="h-3.5 w-3.5" />
+          </Button>
+          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(1.2)} aria-label="Zoom in" title="Zoom in">
+            <Plus className="h-3.5 w-3.5" />
+          </Button>
+          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(0.82)} aria-label="Zoom out" title="Zoom out">
+            <Minus className="h-3.5 w-3.5" />
+          </Button>
+          <Button size="icon-sm" variant="ghost" onClick={fitView} aria-label="Fit graph to view" title="Fit graph to view">
+            <Maximize2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
       </div>
     </div>
   );
