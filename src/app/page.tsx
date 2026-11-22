@@ -66,19 +66,19 @@ const WORKSPACE_MODULES = [
     href: "/connections",
     icon: GitBranch,
     title: "Connections",
-    desc: "Hidden semantic note links without explicit [[wikilinks]] (Phase 4).",
+    desc: "Hidden semantic note links without explicit [[wikilinks]], plus on-demand explanations & ratings.",
   },
   {
     href: "/insights",
     icon: Sparkles,
     title: "Insights",
-    desc: "Cross-note topic clusters and synthesized summaries (Phase 4).",
+    desc: "Agglomerative topic clusters and cited cross-note synthesis summaries.",
   },
   {
     href: "/graph",
     icon: Network,
     title: "Graph View",
-    desc: "Interactive 2D vault graph of [[wikilinks]] and semantic edges (Phase 4).",
+    desc: "Interactive 2D vault graph combining solid [[wikilinks]] and dashed semantic edges.",
   },
 ];
 

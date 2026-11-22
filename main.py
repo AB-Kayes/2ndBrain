@@ -11,7 +11,10 @@ from adapters.embed.sentence_transformer_adapter import SentenceTransformerEmbed
 from api.dependencies import build_container
 from api.exception_handlers import register_exception_handlers
 from api.middleware.security import LocalhostSecurityMiddleware
+from api.routers.connections import router as connections_router
+from api.routers.graph import router as graph_router
 from api.routers.health import router as health_router
+from api.routers.insights import router as insights_router
 from api.routers.notes import router as notes_router
 from api.routers.rag import router as rag_router
 from api.routers.search import router as search_router
@@ -104,6 +107,9 @@ def create_app(
     app.include_router(search_router)
     app.include_router(rag_router)
     app.include_router(settings_router)
+    app.include_router(connections_router)
+    app.include_router(insights_router)
+    app.include_router(graph_router)
     return app
 
 

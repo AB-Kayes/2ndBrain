@@ -701,3 +701,221 @@ export function testLlmConnection(): Promise<TestLLMResponse> {
     method: "POST",
   });
 }
+
+// ── Knowledge Discovery: Connections, Insights & 2D Graph ─────────────────────
+export type ConnectionStratum = "high" | "medium" | "borderline";
+
+export interface ConnectionNoteRef {
+  id: string;
+  title: string;
+  relative_path: string;
+  file_type: string;
+  tags: string[];
+  snippet: string;
+}
+
+export interface ConnectionItem {
+  id: string;
+  similarity: number;
+  stratum: ConnectionStratum;
+  has_wikilink: boolean;
+  shared_tags: string[];
+  explanation: string | null;
+  explanation_provider: string | null;
+  explanation_model: string | null;
+  explanation_is_local: boolean;
+  user_rating: number | null;
+  rating_note: string | null;
+  rated_at: string | null;
+  note_a: ConnectionNoteRef;
+  note_b: ConnectionNoteRef;
+  updated_at: string;
+  cached?: boolean;
+}
+
+export interface ConnectionsResponse {
+  threshold: number;
+  total: number;
+  hidden_count: number;
+  linked_count: number;
+  by_stratum: Record<ConnectionStratum, number>;
+  items: ConnectionItem[];
+}
+
+export interface ClusterPreview {
+  cluster_index: number;
+  label: string;
+  key_themes: string[];
+  cohesion_score: number;
+  note_count: number;
+  notes: Array<{
+    id: string;
+    title: string;
+    relative_path: string;
+    tags: string[];
+  }>;
+}
+
+export interface InsightItem {
+  id: string;
+  cluster_label: string;
+  summary_markdown: string;
+  key_themes: string[];
+  note_ids: string[];
+  citations: CitationItem[];
+  cohesion_score: number;
+  provider_used: string;
+  model_used: string;
+  is_local_only: boolean;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface GraphNode {
+  id: string;
+  title: string;
+  relative_path: string;
+  file_type: string;
+  word_count: number;
+  chunk_count: number;
+  tags: string[];
+  primary_tag: string;
+  degree: number;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  edge_type: "wikilink" | "semantic" | "both";
+  has_wikilink: boolean;
+  similarity: number | null;
+  weight: number;
+}
+
+export interface GraphResponse {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  stats: {
+    node_count: number;
+    edge_count: number;
+    wikilink_edges: number;
+    semantic_edges: number;
+    hybrid_edges: number;
+    isolated_nodes: number;
+    semantic_threshold: number;
+    top_tags: TagCount[];
+  };
+}
+
+export function listConnections(params?: {
+  threshold?: number;
+  hidden_only?: boolean;
+  tag?: string | null;
+  stratum?: ConnectionStratum | null;
+  limit?: number;
+  recompute?: boolean;
+}): Promise<ConnectionsResponse> {
+  const sp = new URLSearchParams();
+  if (params?.threshold !== undefined) sp.set("threshold", String(params.threshold));
+  if (params?.hidden_only) sp.set("hidden_only", "true");
+  if (params?.tag) sp.set("tag", params.tag);
+  if (params?.stratum) sp.set("stratum", params.stratum);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.recompute !== undefined) sp.set("recompute", String(params.recompute));
+  const qs = sp.toString();
+  return apiRequest<ConnectionsResponse>(`/api/v1/connections${qs ? `?${qs}` : ""}`);
+}
+
+export function explainConnection(
+  connectionId: string,
+  forceRefresh = false
+): Promise<ConnectionItem> {
+  return apiRequest<ConnectionItem>(
+    `/api/v1/connections/${encodeURIComponent(connectionId)}/explain`,
+    {
+      method: "POST",
+      body: JSON.stringify({ force_refresh: forceRefresh }),
+    }
+  );
+}
+
+export function rateConnection(
+  connectionId: string,
+  rating: number,
+  ratingNote?: string
+): Promise<ConnectionItem> {
+  return apiRequest<ConnectionItem>(
+    `/api/v1/connections/${encodeURIComponent(connectionId)}/rating`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ rating, rating_note: ratingNote ?? null }),
+    }
+  );
+}
+
+export function listInsights(limit = 50): Promise<{ items: InsightItem[]; total: number }> {
+  return apiRequest<{ items: InsightItem[]; total: number }>(`/api/v1/insights?limit=${limit}`);
+}
+
+export function previewInsightClusters(params?: {
+  distance_threshold?: number;
+  max_clusters?: number;
+}): Promise<{
+  distance_threshold: number;
+  total: number;
+  clusters: ClusterPreview[];
+}> {
+  const sp = new URLSearchParams();
+  if (params?.distance_threshold !== undefined) {
+    sp.set("distance_threshold", String(params.distance_threshold));
+  }
+  if (params?.max_clusters !== undefined) {
+    sp.set("max_clusters", String(params.max_clusters));
+  }
+  const qs = sp.toString();
+  return apiRequest(`/api/v1/insights/clusters${qs ? `?${qs}` : ""}`);
+}
+
+export function generateInsights(payload: {
+  note_ids?: string[];
+  cluster_label?: string;
+  distance_threshold?: number;
+  max_clusters?: number;
+}): Promise<{ generated: InsightItem[]; count: number }> {
+  return apiRequest<{ generated: InsightItem[]; count: number }>("/api/v1/insights/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteInsight(insightId: string): Promise<{ deleted: boolean; id: string }> {
+  return apiRequest<{ deleted: boolean; id: string }>(
+    `/api/v1/insights/${encodeURIComponent(insightId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function getKnowledgeGraph(params?: {
+  semantic_threshold?: number;
+  include_semantic?: boolean;
+  include_wikilinks?: boolean;
+  tag?: string | null;
+  max_semantic_edges_per_node?: number;
+}): Promise<GraphResponse> {
+  const sp = new URLSearchParams();
+  if (params?.semantic_threshold !== undefined) {
+    sp.set("semantic_threshold", String(params.semantic_threshold));
+  }
+  if (params?.include_semantic !== undefined) {
+    sp.set("include_semantic", String(params.include_semantic));
+  }
+  if (params?.include_wikilinks !== undefined) {
+    sp.set("include_wikilinks", String(params.include_wikilinks));
+  }
+  if (params?.tag) sp.set("tag", params.tag);
+  if (params?.max_semantic_edges_per_node !== undefined) {
+    sp.set("max_semantic_edges_per_node", String(params.max_semantic_edges_per_node));
+  }
+  const qs = sp.toString();
+  return apiRequest<GraphResponse>(`/api/v1/graph${qs ? `?${qs}` : ""}`);
+}

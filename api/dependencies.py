@@ -11,6 +11,9 @@ from adapters.llm.resilient_gateway import (
     build_resilient_gateway,
 )
 from adapters.vector.chroma_adapter import ChromaVectorStore
+from application.connection_service import ConnectionService
+from application.graph_service import GraphService
+from application.insight_service import InsightService
 from application.rag_service import RAGService
 from application.search_service import SearchService
 from application.vault_service import VaultService
@@ -31,6 +34,9 @@ class AppContainer:
     vault_service: VaultService
     search_service: SearchService
     rag_service: RAGService
+    connection_service: ConnectionService
+    insight_service: InsightService
+    graph_service: GraphService
     _uses_custom_llm: bool = False
 
     def refresh_llm_gateway(self) -> None:
@@ -43,6 +49,8 @@ class AppContainer:
             new_gateway = build_resilient_gateway(self.settings)
             self.llm_gateway = new_gateway
             self.rag_service.set_llm_gateway(new_gateway)
+            self.connection_service.set_llm_gateway(new_gateway)
+            self.insight_service.set_llm_gateway(new_gateway)
 
 
 def build_container(
@@ -78,6 +86,22 @@ def build_container(
         vector_store=vector_store,
         llm_gateway=llm_gateway,
     )
+    connection_service = ConnectionService(
+        settings=settings,
+        db=db,
+        vector_store=vector_store,
+        llm_gateway=llm_gateway,
+    )
+    insight_service = InsightService(
+        db=db,
+        vector_store=vector_store,
+        llm_gateway=llm_gateway,
+    )
+    graph_service = GraphService(
+        settings=settings,
+        db=db,
+        vector_store=vector_store,
+    )
     return AppContainer(
         settings=settings,
         db=db,
@@ -87,6 +111,9 @@ def build_container(
         vault_service=vault_service,
         search_service=search_service,
         rag_service=rag_service,
+        connection_service=connection_service,
+        insight_service=insight_service,
+        graph_service=graph_service,
         _uses_custom_llm=(llm_gateway_override is not None),
     )
 

@@ -102,6 +102,47 @@ CREATE TABLE IF NOT EXISTS qa_history (
 );
 
 CREATE INDEX IF NOT EXISTS idx_qa_history_created ON qa_history(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS note_connections (
+    id TEXT PRIMARY KEY,
+    note_a_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    note_b_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    similarity REAL NOT NULL,
+    stratum TEXT NOT NULL CHECK(stratum IN ('high', 'medium', 'borderline')),
+    has_wikilink INTEGER NOT NULL DEFAULT 0,
+    shared_tags_json TEXT NOT NULL DEFAULT '[]',
+    explanation TEXT,
+    explanation_provider TEXT,
+    explanation_model TEXT,
+    explanation_is_local INTEGER NOT NULL DEFAULT 0,
+    explanation_hashes TEXT,
+    user_rating INTEGER CHECK(user_rating IS NULL OR (user_rating >= 1 AND user_rating <= 5)),
+    rating_note TEXT,
+    rated_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(note_a_id, note_b_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_connections_sim ON note_connections(similarity DESC);
+CREATE INDEX IF NOT EXISTS idx_connections_stratum ON note_connections(stratum);
+
+CREATE TABLE IF NOT EXISTS insights (
+    id TEXT PRIMARY KEY,
+    cluster_label TEXT NOT NULL,
+    summary_markdown TEXT NOT NULL,
+    key_themes_json TEXT NOT NULL DEFAULT '[]',
+    note_ids_json TEXT NOT NULL DEFAULT '[]',
+    citations_json TEXT NOT NULL DEFAULT '[]',
+    cohesion_score REAL NOT NULL DEFAULT 0.0,
+    provider_used TEXT NOT NULL,
+    model_used TEXT NOT NULL,
+    is_local_only INTEGER NOT NULL DEFAULT 0,
+    latency_ms REAL NOT NULL DEFAULT 0.0,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_insights_created ON insights(created_at DESC);
 """
 
 
