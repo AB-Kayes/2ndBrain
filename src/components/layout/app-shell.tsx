@@ -516,7 +516,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                     className={cn(
                       "h-1.5 w-1.5 rounded-full",
                       isOnline
-                        ? "bg-success"
+                        ? stats && stats.conflict_notes > 0
+                          ? "bg-warning"
+                          : "bg-success"
                         : healthError
                           ? "bg-destructive"
                           : "bg-muted-foreground"
@@ -551,9 +553,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Embeddings</span>
+                    <span>Embedding Model</span>
                     <span className="font-mono text-foreground">
-                      {stats ? `${stats.embedding_dimensions}d local` : "local"}
+                      {stats
+                        ? `${stats.embedding_model.split("/").pop()} (${stats.embedding_dimensions}d)`
+                        : "all-MiniLM-L6-v2"}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -562,6 +566,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {health?.privacy_mode ?? "unknown"}
                     </span>
                   </div>
+                  {stats && stats.conflict_notes > 0 && (
+                    <div className="flex justify-between border-t border-border pt-1.5 text-warning">
+                      <span>Sync Conflicts</span>
+                      <span className="font-mono font-semibold">{stats.conflict_notes}</span>
+                    </div>
+                  )}
                 </div>
               </PopoverContent>
             </Popover>
@@ -589,53 +599,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           {children}
         </main>
-
-        {/* Desktop Obsidian-Style Bottom Status Strip */}
-        <footer className="hidden h-7 shrink-0 items-center justify-between border-t border-border bg-sidebar px-3.5 text-[11px] text-muted-foreground md:flex">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full",
-                  isOnline ? "bg-success" : "bg-destructive"
-                )}
-              />
-              <span>{isOnline ? "Engine ready" : "Backend unreachable"}</span>
-            </span>
-            <span className="text-border-strong">|</span>
-            <span className="font-mono">
-              {stats ? `${stats.total_notes} notes · ${stats.total_chunks} chunks` : "Vault loading…"}
-            </span>
-            {stats && stats.conflict_notes > 0 && (
-              <>
-                <span className="text-border-strong">|</span>
-                <span className="font-mono text-warning">
-                  {stats.conflict_notes} sync conflict{stats.conflict_notes > 1 ? "s" : ""}
-                </span>
-              </>
-            )}
-          </div>
-
-          <div className="flex items-center gap-3 font-mono">
-            <span>{stats?.embedding_model.split("/").pop() ?? "all-MiniLM-L6-v2"}</span>
-            <span className="text-border-strong">|</span>
-            <button
-              type="button"
-              onClick={openSettingsModal}
-              className="transition-colors hover:text-foreground"
-            >
-              {isLocalOnly ? "local_only" : "cloud_allowed"}
-            </button>
-            <span className="text-border-strong">|</span>
-            <button
-              type="button"
-              onClick={openShortcuts}
-              className="transition-colors hover:text-foreground"
-            >
-              ? help
-            </button>
-          </div>
-        </footer>
       </div>
 
       {/* Mobile Bottom Nav */}

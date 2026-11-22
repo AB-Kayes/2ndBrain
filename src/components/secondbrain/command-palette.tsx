@@ -37,6 +37,8 @@ import { cn } from "@/lib/utils";
 const SHORTCUTS = [
   { keys: ["⌘", "K"], label: "Open quick switcher", group: "General" },
   { keys: ["⌘", ","], label: "Open Settings modal", group: "General" },
+  { keys: ["⌘", "\\"], label: "Toggle vault notes pane", group: "General" },
+  { keys: ["⌘", "I"], label: "Toggle note links & details inspector", group: "General" },
   { keys: ["?"], label: "Show keyboard shortcuts", group: "General" },
   { keys: ["Esc"], label: "Close modal or palette", group: "General" },
   { keys: ["G", "W"], label: "Go to Workspace (Notes & Search)", group: "Navigation" },

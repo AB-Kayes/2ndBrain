@@ -9,6 +9,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Check,
   Columns2,
   Eye,
   FileSearch,
@@ -18,12 +19,15 @@ import {
   Layers,
   Loader2,
   MessageSquareText,
+  MoreHorizontal,
+  PanelLeft,
   PanelRight,
   Pencil,
   Plus,
   RefreshCw,
   Save,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -31,19 +35,36 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  FileTypeBadge,
   IndexStatusBadge,
   ProviderBadge,
   SyncStatusBadge,
 } from "@/components/secondbrain/badges";
-import { ConfirmAction } from "@/components/secondbrain/confirm-action";
 import { IngestDialog } from "@/components/secondbrain/ingest-tabs";
 import { PlatformMarkdown } from "@/components/secondbrain/markdown-renderer";
 import { EmptyState } from "@/components/secondbrain/primitives";
 import { SearchComparePanel } from "@/components/secondbrain/search-compare-panel";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -52,6 +73,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useDebounce } from "@/hooks/use-debounce";
 import {
@@ -74,8 +96,19 @@ import {
 import { cn } from "@/lib/utils";
 
 type ViewMode = "read" | "edit" | "split";
-type LeftPaneTab = "files" | "search";
-type QuickSearchEngine = "semantic" | "keyword";
+type SearchMode = "filter" | "semantic" | "keyword";
+type InspectorTab = "links" | "details";
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    target.isContentEditable
+  );
+}
 
 function WorkspaceInner() {
   const router = useRouter();
@@ -89,47 +122,61 @@ function WorkspaceInner() {
       ? Number(urlChunkParam)
       : null;
 
-  // Vault explorer state
+  // Vault explorer & unified search state
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [totalNotes, setTotalNotes] = useState(0);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [loadingList, setLoadingList] = useState(true);
-  const [leftTab, setLeftTab] = useState<LeftPaneTab>(urlQuery ? "search" : "files");
 
-  const [filterQuery, setFilterQuery] = useState("");
-  const debouncedFilterQuery = useDebounce(filterQuery, 200);
+  const [queryInput, setQueryInput] = useState(urlQuery);
+  const debouncedQuery = useDebounce(queryInput, 220);
+  const [searchMode, setSearchMode] = useState<SearchMode>(urlQuery ? "semantic" : "filter");
   const [selectedTag, setSelectedTag] = useState<string>("__all__");
   const [quickFilter, setQuickFilter] = useState<"all" | "md" | "pdf" | "conflict">("all");
-
-  // Left-pane inline search + center-pane compare toggle
-  const [searchQuery, setSearchQuery] = useState(urlQuery);
-  const debouncedSearchQuery = useDebounce(searchQuery, 260);
-  const [searchEngine, setSearchEngine] = useState<QuickSearchEngine>("semantic");
-  const [searchTag, setSearchTag] = useState<string>("__all__");
   const [searching, setSearching] = useState(false);
   const [searchResult, setSearchResult] = useState<SearchEngineResult | null>(null);
   const [compareOpen, setCompareOpen] = useState(urlCompare);
+
+  // Calm 2-pane default: Left Vault open, Right Inspector closed by default
+  const [showVaultPane, setShowVaultPaneState] = useState(true);
+  const [showInspector, setShowInspector] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("links");
 
   // Active note detail & editor state
   const [selectedNote, setSelectedNote] = useState<NoteDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("read");
-  const [showInspector, setShowInspector] = useState(true);
-
   const [draftTitle, setDraftTitle] = useState("");
   const [draftContent, setDraftContent] = useState("");
   const [saving, setSaving] = useState(false);
   const [reindexing, setReindexing] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
-  // Contextual related notes (FR-10 / FR-11 in inspector)
+  // Contextual related notes (FR-10 / FR-11)
   const [relatedConnections, setRelatedConnections] = useState<ConnectionItem[]>([]);
   const [loadingRelated, setLoadingRelated] = useState(false);
   const [explainingConnId, setExplainingConnId] = useState<string | null>(null);
 
-  // Listen for command palette / global Compare Search trigger
+  // Hydrate persisted Left Vault collapse preference
+  useEffect(() => {
+    const savedVault = localStorage.getItem("secondbrain_vault_pane_open");
+    if (savedVault === "false") setShowVaultPaneState(false);
+  }, []);
+
+  const setShowVaultPane = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setShowVaultPaneState((prev) => {
+      const value = typeof next === "function" ? next(prev) : next;
+      if (typeof window !== "undefined") {
+        localStorage.setItem("secondbrain_vault_pane_open", String(value));
+      }
+      return value;
+    });
+  }, []);
+
+  // Listen for command palette Compare Search trigger
   useEffect(() => {
     const onOpenCompare = () => {
-      setLeftTab("search");
       setCompareOpen(true);
     };
     window.addEventListener("secondbrain:open-search-compare", onOpenCompare);
@@ -139,16 +186,35 @@ function WorkspaceInner() {
   useEffect(() => {
     if (urlCompare) {
       setCompareOpen(true);
-      setLeftTab("search");
     }
   }, [urlCompare]);
+
+  // Workspace pane shortcuts: Cmd/Ctrl+\ (Left Vault), Cmd/Ctrl+I (Right Inspector)
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      if (e.key === "\\") {
+        e.preventDefault();
+        setShowVaultPane((v) => !v);
+        return;
+      }
+      if (e.key.toLowerCase() === "i" && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        setShowInspector((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [setShowVaultPane]);
+
+  const filterTextForList = searchMode === "filter" ? debouncedQuery : "";
 
   const loadList = useCallback(async () => {
     setLoadingList(true);
     try {
       const [notesRes, tagsRes] = await Promise.all([
         listNotes({
-          q: debouncedFilterQuery || undefined,
+          q: filterTextForList || undefined,
           tag: selectedTag === "__all__" ? undefined : selectedTag,
           file_type:
             quickFilter === "md" || quickFilter === "pdf" ? quickFilter : undefined,
@@ -165,15 +231,15 @@ function WorkspaceInner() {
     } finally {
       setLoadingList(false);
     }
-  }, [debouncedFilterQuery, selectedTag, quickFilter]);
+  }, [filterTextForList, selectedTag, quickFilter]);
 
   useEffect(() => {
     void loadList();
   }, [loadList]);
 
-  // Execute left-pane search when Search tab is active and query changes
-  const runQuickSearch = useCallback(
-    async (raw: string, engine: QuickSearchEngine, tagFilter: string) => {
+  // Execute inline AI Semantic or Keyword FTS5 search when those modes are active
+  const runInlineSearch = useCallback(
+    async (raw: string, engine: "semantic" | "keyword", tagFilter: string) => {
       const cleaned = raw.trim();
       if (!cleaned) {
         setSearchResult(null);
@@ -201,13 +267,16 @@ function WorkspaceInner() {
   );
 
   useEffect(() => {
-    if (leftTab !== "search") return;
-    if (debouncedSearchQuery.trim().length < 2) {
-      if (!debouncedSearchQuery.trim()) setSearchResult(null);
+    if (searchMode === "filter") {
+      setSearchResult(null);
       return;
     }
-    void runQuickSearch(debouncedSearchQuery, searchEngine, searchTag);
-  }, [leftTab, debouncedSearchQuery, searchEngine, searchTag, runQuickSearch]);
+    if (debouncedQuery.trim().length < 2) {
+      if (!debouncedQuery.trim()) setSearchResult(null);
+      return;
+    }
+    void runInlineSearch(debouncedQuery, searchMode, selectedTag);
+  }, [searchMode, debouncedQuery, selectedTag, runInlineSearch]);
 
   const loadDetail = useCallback(async (noteId: string) => {
     setLoadingDetail(true);
@@ -366,17 +435,21 @@ function WorkspaceInner() {
     }
   };
 
-  const handleDelete = async () => {
+  const handleConfirmDelete = async () => {
     if (!selectedNote) return;
     const deletedTitle = selectedNote.title;
+    setDeleting(true);
     try {
       await deleteNote(selectedNote.id);
       toast.success(`Deleted "${deletedTitle}" from managed vault & vector index.`);
+      setDeleteDialogOpen(false);
       setSelectedNote(null);
       router.replace("/");
       await loadList();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -404,17 +477,22 @@ function WorkspaceInner() {
     return selectedNote.chunks.find((c) => c.chunk_index === urlChunkIdx) ?? null;
   }, [selectedNote, urlChunkIdx]);
 
+  const hasActiveFilter = quickFilter !== "all" || selectedTag !== "__all__";
+  const showModeStrip = queryInput.trim().length > 0 || searchMode !== "filter";
+
   return (
-    <div className="flex h-full min-h-0 overflow-hidden">
-      {/* LEFT PANE: Unified Vault Explorer & Quick Semantic/Keyword Search */}
-      <aside className="flex w-[280px] shrink-0 flex-col border-r border-border bg-surface/40">
-        {/* Top Vault Actions + Segmented Mode Toggle */}
-        <div className="space-y-2 border-b border-border px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              Vault ({totalNotes})
+    <div className="relative flex h-full min-h-0 overflow-hidden">
+      {/* LEFT PANE: Collapsible, Calm Vault Explorer + Unified Search */}
+      {showVaultPane && (
+        <aside className="flex w-[248px] shrink-0 flex-col border-r border-border bg-surface/35">
+          {/* Row 1: Aligned 44px Vault Header */}
+          <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+              <span>Notes</span>
+              <span className="font-mono text-[11px] text-muted-foreground">{totalNotes}</span>
             </span>
-            <div className="flex items-center gap-1">
+
+            <div className="flex items-center gap-0.5">
               <IngestDialog
                 defaultTab="paste"
                 onComplete={(created) => {
@@ -422,321 +500,354 @@ function WorkspaceInner() {
                   if (created) selectNote(created.id);
                 }}
                 trigger={
-                  <Button size="xs" variant="outline" title="Create new note">
+                  <button
+                    type="button"
+                    title="New note"
+                    aria-label="Create new note"
+                    className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
                     <Plus className="h-3.5 w-3.5" />
-                    New
-                  </Button>
+                  </button>
                 }
               />
+
               <IngestDialog
                 defaultTab="upload"
                 onComplete={() => void loadList()}
                 trigger={
-                  <Button size="xs" variant="default" title="Import files or sync Obsidian">
+                  <button
+                    type="button"
+                    title="Import files or sync Obsidian vault"
+                    aria-label="Import files or sync Obsidian vault"
+                    className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
                     <Upload className="h-3.5 w-3.5" />
-                    Import
-                  </Button>
+                  </button>
                 }
               />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 rounded-md border border-border bg-background p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setLeftTab("files")}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded px-2 py-1 text-[11.5px] font-medium transition-colors",
-                leftTab === "files"
-                  ? "bg-primary-soft text-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <FileText className="h-3 w-3" />
-              Files
-            </button>
-            <button
-              type="button"
-              onClick={() => setLeftTab("search")}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded px-2 py-1 text-[11.5px] font-medium transition-colors",
-                leftTab === "search"
-                  ? "bg-primary-soft text-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <Search className="h-3 w-3" />
-              Search
-            </button>
-          </div>
-        </div>
-
-        {leftTab === "files" ? (
-          <>
-            {/* Files Filter Controls */}
-            <div className="space-y-2 border-b border-border p-2.5">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                <Input
-                  value={filterQuery}
-                  onChange={(e) => setFilterQuery(e.target.value)}
-                  placeholder="Filter notes…"
-                  className="h-7.5 pl-8 text-xs"
-                />
-              </div>
-
-              <div className="flex items-center gap-1">
-                {(["all", "md", "pdf", "conflict"] as const).map((tab) => (
+              {/* Compact Filter Popover (replaces 2 permanent filter rows) */}
+              <Popover>
+                <PopoverTrigger asChild>
                   <button
-                    key={tab}
                     type="button"
-                    onClick={() => setQuickFilter(tab)}
+                    title="Filter notes by type or tag"
+                    aria-label="Filter notes"
                     className={cn(
-                      "flex-1 rounded px-1.5 py-1 text-[11px] font-medium capitalize transition-colors",
-                      quickFilter === tab
-                        ? "bg-primary-soft text-primary"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                      "relative grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-accent hover:text-foreground",
+                      hasActiveFilter ? "text-primary" : "text-muted-foreground"
                     )}
                   >
-                    {tab === "conflict" ? "Conflicts" : tab}
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    {hasActiveFilter && (
+                      <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-primary" />
+                    )}
                   </button>
-                ))}
-              </div>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-60 space-y-3 p-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground">Filter Vault</span>
+                    {hasActiveFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickFilter("all");
+                          setSelectedTag("__all__");
+                        }}
+                        className="text-[11px] text-primary hover:underline"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
 
-              {tags.length > 0 && (
-                <Select value={selectedTag} onValueChange={setSelectedTag}>
-                  <SelectTrigger className="h-7.5 text-xs">
-                    <SelectValue placeholder="All tags" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__all__">All tags</SelectItem>
-                    {tags.map((t) => (
-                      <SelectItem key={t.tag} value={t.tag}>
-                        #{t.tag} ({t.count})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-
-            {/* Scrollable Notes List */}
-            <div className="themed-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
-              {loadingList ? (
-                <div className="space-y-2 p-2">
-                  {Array.from({ length: 6 }).map((_, idx) => (
-                    <Skeleton key={idx} className="h-12 w-full rounded-md" />
-                  ))}
-                </div>
-              ) : notes.length === 0 ? (
-                <div className="p-4 text-center text-xs text-muted-foreground">
-                  No notes match the current filter.
-                </div>
-              ) : (
-                <ul className="space-y-0.5">
-                  {notes.map((n) => {
-                    const active = !compareOpen && (selectedNote?.id === n.id || urlNoteId === n.id);
-                    return (
-                      <li key={n.id}>
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] text-muted-foreground">Type / Status</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: "all", label: "All notes" },
+                          { id: "md", label: "Markdown" },
+                          { id: "pdf", label: "PDF" },
+                          { id: "conflict", label: "Conflicts" },
+                        ] as const
+                      ).map((opt) => (
                         <button
+                          key={opt.id}
                           type="button"
-                          onClick={() => selectNote(n.id)}
+                          onClick={() => setQuickFilter(opt.id)}
                           className={cn(
-                            "group relative flex w-full flex-col rounded-md px-2.5 py-2 text-left transition-colors",
-                            active
-                              ? "bg-sidebar-accent text-foreground"
-                              : "text-foreground/85 hover:bg-accent/60"
+                            "rounded border px-2 py-1 text-left text-[11px] font-medium transition-colors",
+                            quickFilter === opt.id
+                              ? "border-primary/40 bg-primary-soft text-primary"
+                              : "border-border bg-background text-muted-foreground hover:text-foreground"
                           )}
                         >
-                          {active && (
-                            <span className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-primary" />
-                          )}
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="truncate text-[13px] font-medium">{n.title}</span>
-                            <span className="flex shrink-0 items-center gap-1">
-                              {n.sync_status === "conflict" && (
-                                <span
-                                  title="Sync conflict"
-                                  className="h-2 w-2 rounded-full bg-warning"
-                                />
-                              )}
-                              {n.index_status === "failed" && (
-                                <span
-                                  title="Index error"
-                                  className="h-2 w-2 rounded-full bg-destructive"
-                                />
-                              )}
-                              <FileTypeBadge type={n.file_type} />
-                            </span>
-                          </div>
-                          <span className="mt-0.5 truncate font-mono text-[10.5px] text-muted-foreground">
-                            {n.relative_path}
-                          </span>
+                          {opt.label}
                         </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+                      ))}
+                    </div>
+                  </div>
+
+                  {tags.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] text-muted-foreground">Tag</span>
+                      <Select value={selectedTag} onValueChange={setSelectedTag}>
+                        <SelectTrigger className="h-7.5 text-xs">
+                          <SelectValue placeholder="All tags" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__all__">All tags</SelectItem>
+                          {tags.map((t) => (
+                            <SelectItem key={t.tag} value={t.tag}>
+                              #{t.tag} ({t.count})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </PopoverContent>
+              </Popover>
             </div>
-          </>
-        ) : (
-          <>
-            {/* Quick Semantic / Keyword Search Controls */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void runQuickSearch(searchQuery, searchEngine, searchTag);
-              }}
-              className="space-y-2 border-b border-border p-2.5"
-            >
-              <div className="relative">
+          </div>
+
+          {/* Row 2: Single Unified Search / Filter Bar + Compare Action */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (searchMode === "semantic" || searchMode === "keyword") {
+                void runInlineSearch(queryInput, searchMode, selectedTag);
+              }
+            }}
+            className="space-y-1.5 border-b border-border/70 p-2"
+          >
+            <div className="flex items-center gap-1">
+              <div className="relative flex-1">
                 <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Semantic or keyword query…"
-                  className="h-7.5 pr-7 pl-8 text-xs"
-                  autoFocus
+                  value={queryInput}
+                  onChange={(e) => setQueryInput(e.target.value)}
+                  placeholder="Filter or search…"
+                  className="h-7.5 bg-background pr-6 pl-7.5 text-xs"
                 />
-                {searchQuery && (
+                {queryInput && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSearchQuery("");
+                      setQueryInput("");
                       setSearchResult(null);
+                      setSearchMode("filter");
                     }}
-                    className="absolute top-2 right-2 text-muted-foreground hover:text-foreground"
-                    title="Clear search"
+                    aria-label="Clear search"
+                    className="absolute top-2 right-1.5 text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCompareOpen((v) => !v)}
+                title={
+                  compareOpen
+                    ? "Return to note"
+                    : "Side-by-Side Compare (Semantic AI vs. Keyword FTS5)"
+                }
+                aria-label="Side-by-Side Search Compare"
+                className={cn(
+                  "grid h-7.5 w-7.5 shrink-0 place-items-center rounded-md border transition-colors",
+                  compareOpen
+                    ? "border-primary/40 bg-primary-soft text-primary"
+                    : "border-border bg-background text-muted-foreground hover:border-border-strong hover:text-foreground"
+                )}
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Progressive-disclosure Search Mode Selector (only shown when searching) */}
+            {showModeStrip && (
+              <div className="grid grid-cols-3 gap-0.5 rounded-md border border-border bg-background p-0.5">
                 {(
                   [
-                    { id: "semantic", label: "Semantic AI", icon: Sparkles },
-                    { id: "keyword", label: "Keyword FTS5", icon: FileSearch },
+                    { id: "filter", label: "Filter", icon: FileText },
+                    { id: "semantic", label: "AI", icon: Sparkles },
+                    { id: "keyword", label: "FTS5", icon: FileSearch },
                   ] as const
-                ).map((mode) => (
+                ).map((m) => (
                   <button
-                    key={mode.id}
+                    key={m.id}
                     type="button"
-                    onClick={() => setSearchEngine(mode.id)}
+                    onClick={() => setSearchMode(m.id)}
                     className={cn(
-                      "inline-flex flex-1 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors",
-                      searchEngine === mode.id
+                      "inline-flex items-center justify-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors",
+                      searchMode === m.id
                         ? "bg-primary-soft text-primary"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
                     )}
                   >
-                    <mode.icon className="h-3 w-3" />
-                    {mode.label}
+                    <m.icon className="h-2.5 w-2.5" />
+                    {m.label}
                   </button>
                 ))}
               </div>
+            )}
 
-              {tags.length > 0 && (
-                <Select value={searchTag} onValueChange={setSearchTag}>
-                  <SelectTrigger className="h-7.5 text-xs">
-                    <SelectValue placeholder="All tags" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__all__">All tags</SelectItem>
-                    {tags.map((t) => (
-                      <SelectItem key={t.tag} value={t.tag}>
-                        #{t.tag} ({t.count})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
+            {/* Active Filter Chips (only shown when non-default) */}
+            {hasActiveFilter && (
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                {quickFilter !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickFilter("all")}
+                    className="inline-flex items-center gap-1 rounded bg-primary-soft px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
+                  >
+                    {quickFilter === "conflict" ? "Conflicts" : quickFilter.toUpperCase()}
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                )}
+                {selectedTag !== "__all__" && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTag("__all__")}
+                    className="inline-flex items-center gap-1 rounded bg-primary-soft px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary hover:bg-primary/15"
+                  >
+                    #{selectedTag}
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+            )}
+          </form>
 
-              <Button
-                type="button"
-                size="xs"
-                variant={compareOpen ? "default" : "outline"}
-                className="w-full"
-                onClick={() => setCompareOpen((v) => !v)}
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5" />
-                {compareOpen ? "Exit Side-by-Side Compare" : "Side-by-Side Compare (FTS5)"}
-              </Button>
-            </form>
-
-            {/* Inline Search Results */}
-            <div className="themed-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
-              {searching ? (
-                <div className="space-y-2 p-2">
-                  {Array.from({ length: 4 }).map((_, i) => (
-                    <Skeleton key={i} className="h-16 w-full rounded-md" />
+          {/* Scrollable Vault List OR Inline AI/FTS5 Search Results */}
+          <div className="themed-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
+            {searchMode === "filter" ? (
+              loadingList ? (
+                <div className="space-y-1.5 p-1.5">
+                  {Array.from({ length: 7 }).map((_, idx) => (
+                    <Skeleton key={idx} className="h-8 w-full rounded-md" />
                   ))}
                 </div>
-              ) : !searchResult ? (
+              ) : notes.length === 0 ? (
                 <div className="p-4 text-center text-xs text-muted-foreground">
-                  Search by meaning or exact phrase. Click any match to open &amp; highlight the
-                  source chunk.
-                </div>
-              ) : searchResult.hits.length === 0 ? (
-                <div className="p-4 text-center text-xs text-muted-foreground">
-                  No {searchEngine} hits for &ldquo;{searchResult.query}&rdquo;.
+                  No notes match.
                 </div>
               ) : (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between px-2 py-1 font-mono text-[10px] text-muted-foreground">
-                    <span>{searchResult.hits.length} matches</span>
-                    <span>{searchResult.latency_ms.toFixed(1)} ms</span>
-                  </div>
-                  {searchResult.hits.map((hit, idx) => (
-                    <button
-                      key={`${hit.note_id}-${hit.chunk_index ?? idx}`}
-                      type="button"
-                      onClick={() => selectNote(hit.note_id, hit.chunk_index)}
-                      className="block w-full rounded-md border border-transparent px-2.5 py-2 text-left transition-colors hover:border-border hover:bg-background"
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="truncate text-[12.5px] font-medium text-foreground">
-                          {hit.title}
-                        </span>
-                        <span className="shrink-0 font-mono text-[10px] font-semibold text-primary">
-                          {searchEngine === "semantic"
-                            ? `${Math.max(0, Math.min(100, Math.round(hit.score * 100)))}%`
-                            : `#${idx + 1}`}
-                        </span>
-                      </div>
-                      {hit.heading_path && (
-                        <div className="mt-0.5 truncate font-mono text-[10px] text-primary/80">
-                          {hit.heading_path}
-                        </div>
-                      )}
-                      {searchEngine === "keyword" ? (
-                        <p
-                          className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground [&_mark]:rounded [&_mark]:bg-warning/25 [&_mark]:px-0.5 [&_mark]:text-foreground"
-                          dangerouslySetInnerHTML={{
-                            __html: DOMPurify.sanitize(hit.snippet, { ALLOWED_TAGS: ["mark"] }),
-                          }}
-                        />
-                      ) : (
-                        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-                          {hit.snippet}
-                        </p>
-                      )}
-                    </button>
-                  ))}
+                <ul className="space-y-0.5">
+                  {notes.map((n) => {
+                    const active =
+                      !compareOpen && (selectedNote?.id === n.id || urlNoteId === n.id);
+                    return (
+                      <li key={n.id}>
+                        <button
+                          type="button"
+                          title={n.relative_path}
+                          onClick={() => selectNote(n.id)}
+                          className={cn(
+                            "group relative flex h-8.5 w-full items-center gap-2 rounded-md px-2.5 text-left transition-colors",
+                            active
+                              ? "bg-sidebar-accent font-medium text-foreground"
+                              : "text-foreground/80 hover:bg-accent/55 hover:text-foreground"
+                          )}
+                        >
+                          {active && (
+                            <span className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-primary" />
+                          )}
+                          <span className="min-w-0 flex-1 truncate text-[13px]">{n.title}</span>
+                          {n.sync_status === "conflict" && (
+                            <span
+                              title="Sync conflict"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
+                            />
+                          )}
+                          {n.index_status === "failed" && (
+                            <span
+                              title="Index error"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-destructive"
+                            />
+                          )}
+                          {n.file_type === "pdf" && (
+                            <span className="shrink-0 font-mono text-[9.5px] font-medium uppercase text-muted-foreground/75">
+                              PDF
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            ) : searching ? (
+              <div className="space-y-2 p-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-14 w-full rounded-md" />
+                ))}
+              </div>
+            ) : !searchResult ? (
+              <div className="p-4 text-center text-xs text-muted-foreground">
+                Type 2+ characters to search chunks with{" "}
+                {searchMode === "semantic" ? "local AI embeddings" : "FTS5 BM25"}.
+              </div>
+            ) : searchResult.hits.length === 0 ? (
+              <div className="p-4 text-center text-xs text-muted-foreground">
+                No {searchMode} hits for &ldquo;{searchResult.query}&rdquo;.
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between px-2 py-1 font-mono text-[10px] text-muted-foreground">
+                  <span>{searchResult.hits.length} hits</span>
+                  <span>{searchResult.latency_ms.toFixed(1)} ms</span>
                 </div>
-              )}
-            </div>
-          </>
-        )}
-      </aside>
+                {searchResult.hits.map((hit, idx) => (
+                  <button
+                    key={`${hit.note_id}-${hit.chunk_index ?? idx}`}
+                    type="button"
+                    onClick={() => selectNote(hit.note_id, hit.chunk_index)}
+                    className="block w-full rounded-md border border-transparent px-2.5 py-2 text-left transition-colors hover:border-border hover:bg-background"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate text-[12.5px] font-medium text-foreground">
+                        {hit.title}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] font-semibold text-primary">
+                        {searchMode === "semantic"
+                          ? `${Math.max(0, Math.min(100, Math.round(hit.score * 100)))}%`
+                          : `#${idx + 1}`}
+                      </span>
+                    </div>
+                    {hit.heading_path && (
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-primary/80">
+                        {hit.heading_path}
+                      </div>
+                    )}
+                    {searchMode === "keyword" ? (
+                      <p
+                        className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground [&_mark]:rounded [&_mark]:bg-warning/25 [&_mark]:px-0.5 [&_mark]:text-foreground"
+                        dangerouslySetInnerHTML={{
+                          __html: DOMPurify.sanitize(hit.snippet, { ALLOWED_TAGS: ["mark"] }),
+                        }}
+                      />
+                    ) : (
+                      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                        {hit.snippet}
+                      </p>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
 
-      {/* CENTER PANE: Side-by-Side Search Compare OR Note Reader / Editor */}
+      {/* CENTER PANE: Side-by-Side Search Compare OR Calm Editorial Note Canvas */}
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         {compareOpen ? (
           <SearchComparePanel
-            initialQuery={searchQuery}
+            initialQuery={queryInput}
             tags={tags}
             onOpenNote={(nid, cidx) => selectNote(nid, cidx)}
             onClose={() => {
@@ -750,96 +861,96 @@ function WorkspaceInner() {
             }}
           />
         ) : loadingDetail ? (
-          <div className="space-y-4 p-8">
-            <Skeleton className="h-7 w-72" />
+          <div className="mx-auto w-full max-w-[740px] space-y-4 px-8 py-10">
+            <Skeleton className="h-8 w-64" />
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-5/6" />
             <Skeleton className="h-40 w-full" />
           </div>
         ) : !selectedNote ? (
-          <div className="flex flex-1 items-center justify-center p-8">
-            <EmptyState
-              icon={FileText}
-              title="Select or import a note"
-              description="Choose a note from the left vault explorer, upload Markdown/PDF/TXT files, or safely sync a local Obsidian vault."
-              action={
-                <IngestDialog
-                  onComplete={(created) => {
-                    void loadList();
-                    if (created) selectNote(created.id);
-                  }}
-                  trigger={
-                    <Button size="sm">
-                      <Upload className="h-3.5 w-3.5" />
-                      Import or Create Note
-                    </Button>
-                  }
-                />
-              }
-            />
+          <div className="flex flex-1 flex-col">
+            {!showVaultPane && (
+              <div className="flex h-11 shrink-0 items-center border-b border-border px-4">
+                <button
+                  type="button"
+                  onClick={() => setShowVaultPane(true)}
+                  title="Show notes list (⌘\)"
+                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <PanelLeft className="h-3.5 w-3.5" />
+                  Notes
+                </button>
+              </div>
+            )}
+            <div className="flex flex-1 items-center justify-center p-8">
+              <EmptyState
+                icon={FileText}
+                title="Select or import a note"
+                description="Choose a note from your vault, upload Markdown/PDF/TXT files, or safely sync a local Obsidian folder."
+                action={
+                  <IngestDialog
+                    onComplete={(created) => {
+                      void loadList();
+                      if (created) selectNote(created.id);
+                    }}
+                    trigger={
+                      <Button size="sm">
+                        <Upload className="h-3.5 w-3.5" />
+                        Import or Create Note
+                      </Button>
+                    }
+                  />
+                }
+              />
+            </div>
           </div>
         ) : (
           <>
-            {/* Note Toolbar */}
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+            {/* Editorial Minimal 44px Note Toolbar */}
+            <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate font-mono text-xs text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => setShowVaultPane((v) => !v)}
+                  title={showVaultPane ? "Hide notes list (⌘\\)" : "Show notes list (⌘\\)"}
+                  aria-label="Toggle notes list"
+                  className={cn(
+                    "grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-accent hover:text-foreground",
+                    showVaultPane ? "text-muted-foreground" : "bg-accent/70 text-foreground"
+                  )}
+                >
+                  <PanelLeft className="h-3.5 w-3.5" />
+                </button>
+
+                <span
+                  title={selectedNote.relative_path}
+                  className="truncate font-mono text-[11.5px] text-muted-foreground"
+                >
                   {selectedNote.relative_path}
                 </span>
-                <IndexStatusBadge status={selectedNote.index_status} />
-                <SyncStatusBadge status={selectedNote.sync_status} />
+
+                {/* Exception-only inline status badges */}
                 {isDirty && (
-                  <Badge variant="warning" className="text-[10px]">
+                  <Badge variant="warning" className="shrink-0 text-[10px]">
                     Unsaved
                   </Badge>
                 )}
+                {selectedNote.sync_status === "conflict" && (
+                  <SyncStatusBadge status="conflict" />
+                )}
+                {selectedNote.index_status === "failed" && (
+                  <IndexStatusBadge status="failed" />
+                )}
               </div>
 
-              <div className="flex items-center gap-1.5">
-                {selectedNote.file_type !== "pdf" && (
-                  <div className="inline-flex rounded-md border border-border bg-surface p-0.5">
-                    {(
-                      [
-                        { id: "read", icon: Eye, label: "Read" },
-                        { id: "split", icon: Columns2, label: "Split" },
-                        { id: "edit", icon: Pencil, label: "Edit" },
-                      ] as const
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setViewMode(m.id)}
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors",
-                          viewMode === m.id
-                            ? "bg-background text-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        <m.icon className="h-3 w-3" />
-                        <span className="hidden sm:inline">{m.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <Button
-                  size="xs"
-                  variant="outline"
-                  asChild
-                  title="Ask AI grounded specifically in this note"
-                >
-                  <Link href={`/ask?note=${encodeURIComponent(selectedNote.id)}`}>
-                    <MessageSquareText className="h-3.5 w-3.5 text-primary" />
-                    <span className="hidden sm:inline">Ask AI</span>
-                  </Link>
-                </Button>
-
-                {selectedNote.file_type !== "pdf" && (
+              <div className="flex shrink-0 items-center gap-1">
+                {/* Save only renders when the user actually has unsaved edits */}
+                {selectedNote.file_type !== "pdf" && isDirty && (
                   <Button
                     size="xs"
-                    disabled={!isDirty || saving}
+                    disabled={saving}
                     onClick={() => void handleSave()}
+                    title="Save changes (Ctrl+S)"
                   >
                     {saving ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -850,52 +961,135 @@ function WorkspaceInner() {
                   </Button>
                 )}
 
+                {selectedNote.file_type !== "pdf" && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => setViewMode((m) => (m === "read" ? "edit" : "read"))}
+                    title={viewMode === "read" ? "Edit Markdown" : "Return to reading view"}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    {viewMode === "read" ? (
+                      <>
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Edit</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Done</span>
+                      </>
+                    )}
+                  </Button>
+                )}
+
                 <Button
                   size="xs"
-                  variant="outline"
-                  disabled={reindexing}
-                  onClick={handleReindex}
-                  title="Force versioned re-index"
+                  variant="ghost"
+                  asChild
+                  title="Ask AI grounded specifically in this note"
+                  className="text-muted-foreground hover:text-foreground"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${reindexing ? "animate-spin" : ""}`} />
+                  <Link href={`/ask?note=${encodeURIComponent(selectedNote.id)}`}>
+                    <MessageSquareText className="h-3.5 w-3.5 text-primary" />
+                    <span className="hidden sm:inline">Ask AI</span>
+                  </Link>
                 </Button>
 
-                <ConfirmAction
-                  title={`Delete "${selectedNote.title}"?`}
-                  description="This removes the managed copy, SQLite metadata, FTS5 entry, and all ChromaDB vectors. Your original external Obsidian vault is never modified."
-                  confirmLabel="Delete Note"
-                  onConfirm={handleDelete}
-                  trigger={
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      className="text-destructive hover:text-destructive"
-                      title="Delete note"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  }
-                />
-
-                <Button
-                  size="xs"
-                  variant={showInspector ? "secondary" : "outline"}
+                <button
+                  type="button"
                   onClick={() => setShowInspector((v) => !v)}
-                  title="Toggle inspector panel"
+                  title={showInspector ? "Close inspector (⌘I)" : "Note links & details (⌘I)"}
+                  aria-label="Toggle note inspector"
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors hover:bg-accent hover:text-foreground",
+                    showInspector
+                      ? "bg-primary-soft text-primary"
+                      : "text-muted-foreground"
+                  )}
                 >
                   <PanelRight className="h-3.5 w-3.5" />
-                </Button>
+                  {relatedConnections.length > 0 && (
+                    <span className="font-mono text-[10.5px]">
+                      {relatedConnections.length}
+                    </span>
+                  )}
+                </button>
+
+                {/* ··· Overflow Menu (Split View, Compare, Re-index, Delete) */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="More note actions"
+                      title="More actions"
+                      className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52 text-xs">
+                    {selectedNote.file_type !== "pdf" && (
+                      <>
+                        <DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          View Mode
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem onClick={() => setViewMode("read")}>
+                          <Eye className="mr-2 h-3.5 w-3.5" />
+                          <span>Reading View</span>
+                          {viewMode === "read" && <Check className="ml-auto h-3.5 w-3.5" />}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setViewMode("edit")}>
+                          <Pencil className="mr-2 h-3.5 w-3.5" />
+                          <span>Edit Markdown</span>
+                          {viewMode === "edit" && <Check className="ml-auto h-3.5 w-3.5" />}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setViewMode("split")}>
+                          <Columns2 className="mr-2 h-3.5 w-3.5" />
+                          <span>Split Preview</span>
+                          {viewMode === "split" && <Check className="ml-auto h-3.5 w-3.5" />}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+
+                    <DropdownMenuItem onClick={() => setCompareOpen(true)}>
+                      <ArrowLeftRight className="mr-2 h-3.5 w-3.5" />
+                      <span>Compare Search (FTS5)</span>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuItem
+                      disabled={reindexing}
+                      onClick={() => void handleReindex()}
+                    >
+                      <RefreshCw
+                        className={cn("mr-2 h-3.5 w-3.5", reindexing && "animate-spin")}
+                      />
+                      <span>{reindexing ? "Re-indexing…" : "Force Re-index"}</span>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuSeparator />
+
+                    <DropdownMenuItem
+                      onClick={() => setDeleteDialogOpen(true)}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="mr-2 h-3.5 w-3.5" />
+                      <span>Delete Note…</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
 
-            {/* Alerts: Highlighted Chunk, Parse Warnings, Sync Conflict */}
-            <div className="shrink-0 space-y-1.5 px-5 pt-3 empty:hidden">
+            {/* Slim Alerts: Highlighted Chunk, Parse Warnings, Sync Conflict */}
+            <div className="shrink-0 space-y-1.5 px-6 pt-3 empty:hidden">
               {activeChunk && (
-                <div className="flex items-center justify-between gap-2 rounded-md border border-primary/35 bg-primary-soft px-3 py-1.5 text-xs">
+                <div className="mx-auto flex max-w-[740px] items-center justify-between gap-2 rounded-md border border-primary/35 bg-primary-soft px-3 py-1.5 text-xs">
                   <div className="flex min-w-0 items-center gap-2 text-primary">
                     <Layers className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate font-medium">
-                      Highlighting Chunk #{activeChunk.chunk_index}
+                      Chunk #{activeChunk.chunk_index}
                       {activeChunk.heading_path ? ` · ${activeChunk.heading_path}` : ""}
                       {activeChunk.page_number !== null
                         ? ` · Page ${activeChunk.page_number}`
@@ -914,7 +1108,7 @@ function WorkspaceInner() {
               )}
 
               {selectedNote.warnings.length > 0 && (
-                <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+                <div className="mx-auto flex max-w-[740px] items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <div>
                     <span className="font-semibold">Document warning:</span>{" "}
@@ -924,9 +1118,9 @@ function WorkspaceInner() {
               )}
 
               {selectedNote.sync_status === "conflict" && (
-                <div className="flex items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+                <div className="mx-auto flex max-w-[740px] items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
                   <span>
-                    Both your managed copy and the external Obsidian source changed. Run{" "}
+                    Both your managed copy and the external Obsidian source changed. Open{" "}
                     <strong>Import → Local Obsidian Path</strong> to preview &amp; resolve the
                     conflict cleanly.
                   </span>
@@ -934,23 +1128,29 @@ function WorkspaceInner() {
               )}
             </div>
 
-            {/* Reader / Split / Editor Body */}
+            {/* Airy Reader / Split / Editor Body */}
             <div className="min-h-0 flex-1 overflow-hidden">
               {viewMode === "read" && (
-                <div className="themed-scroll h-full overflow-y-auto px-6 py-5 md:px-10">
-                  <div className="mx-auto max-w-3xl">
-                    <h1 className="mb-4 text-2xl font-semibold tracking-tight text-foreground">
+                <div className="themed-scroll h-full overflow-y-auto px-7 py-8 md:px-14">
+                  <article className="mx-auto max-w-[740px]">
+                    <h1 className="mb-3 text-[26px] leading-tight font-semibold tracking-tight text-foreground">
                       {selectedNote.title}
                     </h1>
                     {selectedNote.tags.length > 0 && (
-                      <div className="mb-5 flex flex-wrap gap-1.5">
+                      <div className="mb-6 flex flex-wrap gap-1.5">
                         {selectedNote.tags.map((t) => (
-                          <span
+                          <button
                             key={t}
-                            className="inline-flex items-center gap-0.5 rounded bg-surface-inset px-2 py-0.5 font-mono text-[11px] text-primary"
+                            type="button"
+                            onClick={() => {
+                              setShowVaultPane(true);
+                              setSearchMode("filter");
+                              setSelectedTag(t);
+                            }}
+                            className="inline-flex items-center rounded bg-surface-inset px-2 py-0.5 font-mono text-[11px] text-primary transition-colors hover:bg-primary-soft"
                           >
                             #{t}
-                          </span>
+                          </button>
                         ))}
                       </div>
                     )}
@@ -966,16 +1166,16 @@ function WorkspaceInner() {
                         }
                       }}
                     />
-                  </div>
+                  </article>
                 </div>
               )}
 
               {viewMode === "edit" && (
-                <div className="flex h-full flex-col gap-3 p-5">
+                <div className="mx-auto flex h-full max-w-[820px] flex-col gap-3 px-7 py-6 md:px-12">
                   <Input
                     value={draftTitle}
                     onChange={(e) => setDraftTitle(e.target.value)}
-                    className="h-9 text-base font-semibold"
+                    className="h-10 text-base font-semibold"
                     placeholder="Note title"
                   />
                   <Textarea
@@ -989,11 +1189,11 @@ function WorkspaceInner() {
 
               {viewMode === "split" && (
                 <div className="grid h-full grid-cols-2 divide-x divide-border">
-                  <div className="flex min-h-0 flex-col gap-2.5 p-4">
+                  <div className="flex min-h-0 flex-col gap-2.5 p-5">
                     <Input
                       value={draftTitle}
                       onChange={(e) => setDraftTitle(e.target.value)}
-                      className="h-8 text-sm font-semibold"
+                      className="h-8.5 text-sm font-semibold"
                     />
                     <Textarea
                       value={draftContent}
@@ -1001,7 +1201,7 @@ function WorkspaceInner() {
                       className="themed-scroll min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed"
                     />
                   </div>
-                  <div className="themed-scroll min-h-0 overflow-y-auto p-5">
+                  <div className="themed-scroll min-h-0 overflow-y-auto p-6">
                     <h1 className="mb-3 text-xl font-semibold tracking-tight">
                       {draftTitle || selectedNote.title}
                     </h1>
@@ -1021,272 +1221,363 @@ function WorkspaceInner() {
         )}
       </section>
 
-      {/* RIGHT PANE: Collapsible Note Inspector with Contextual Related Notes */}
+      {/* RIGHT PANE: Closed-by-Default, 2-Tab Responsive Inspector (Overlay < xl, Docked >= xl) */}
       {showInspector && selectedNote && !compareOpen && (
-        <aside className="themed-scroll hidden w-[292px] shrink-0 overflow-y-auto border-l border-border bg-surface/35 p-4 lg:block">
-          <div className="space-y-5 text-xs">
-            {/* Contextual Related Notes (FR-10 / FR-11) */}
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                  <GitBranch className="h-3 w-3" />
-                  Related Notes ({relatedConnections.length})
-                </span>
-                <Link
-                  href="/discover?tab=connections"
-                  className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-primary hover:underline"
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => setShowInspector(false)}
+            className="absolute inset-0 z-20 bg-black/15 xl:hidden"
+          />
+          <aside className="absolute inset-y-0 right-0 z-30 flex w-[300px] shrink-0 flex-col border-l border-border bg-background shadow-xl xl:static xl:z-auto xl:w-[292px] xl:bg-surface/35 xl:shadow-none">
+            <Tabs
+              value={inspectorTab}
+              onValueChange={(v) => setInspectorTab(v as InspectorTab)}
+              className="flex h-full min-h-0 flex-col"
+            >
+              {/* Aligned 44px Inspector Tab Bar */}
+              <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
+                <TabsList className="h-7.5 bg-surface-inset/70 p-0.5">
+                  <TabsTrigger value="links" className="h-6.5 px-2.5 text-[11.5px]">
+                    Links
+                  </TabsTrigger>
+                  <TabsTrigger value="details" className="h-6.5 px-2.5 text-[11.5px]">
+                    Details
+                  </TabsTrigger>
+                </TabsList>
+                <button
+                  type="button"
+                  onClick={() => setShowInspector(false)}
+                  title="Close inspector (⌘I)"
+                  aria-label="Close inspector"
+                  className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
-                  All
-                  <ArrowUpRight className="h-2.5 w-2.5" />
-                </Link>
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
-              {loadingRelated ? (
-                <div className="space-y-1.5">
-                  <Skeleton className="h-12 w-full rounded-md" />
-                  <Skeleton className="h-12 w-full rounded-md" />
-                </div>
-              ) : relatedConnections.length === 0 ? (
-                <p className="text-muted-foreground">
-                  No semantic neighbors above 35% yet.{" "}
-                  <Link href="/discover?tab=connections" className="text-primary hover:underline">
-                    Compute in Discover
-                  </Link>
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {relatedConnections.map((conn) => {
-                    const other =
-                      conn.note_a.id === selectedNote.id ? conn.note_b : conn.note_a;
-                    const busy = explainingConnId === conn.id;
-                    return (
-                      <div
-                        key={conn.id}
-                        className="rounded-md border border-border bg-background p-2.5"
+
+              {/* TAB 1: LINKS (Related Notes, Backlinks, Outgoing Wikilinks) */}
+              <TabsContent
+                value="links"
+                className="themed-scroll mt-0 min-h-0 flex-1 overflow-y-auto p-4"
+              >
+                <div className="space-y-5 text-xs">
+                  {/* Contextual Related Notes (FR-10 / FR-11) */}
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                        <GitBranch className="h-3 w-3" />
+                        Related Notes ({relatedConnections.length})
+                      </span>
+                      <Link
+                        href="/discover?tab=connections"
+                        className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-primary hover:underline"
                       >
-                        <div className="flex items-start justify-between gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => selectNote(other.id)}
-                            className="min-w-0 flex-1 truncate text-left font-medium text-foreground hover:text-primary hover:underline"
-                          >
-                            {other.title}
-                          </button>
-                          <span className="shrink-0 rounded bg-primary-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
-                            {Math.round(conn.similarity * 100)}%
-                          </span>
-                        </div>
+                        Discover
+                        <ArrowUpRight className="h-2.5 w-2.5" />
+                      </Link>
+                    </div>
+                    {loadingRelated ? (
+                      <div className="space-y-1.5">
+                        <Skeleton className="h-12 w-full rounded-md" />
+                        <Skeleton className="h-12 w-full rounded-md" />
+                      </div>
+                    ) : relatedConnections.length === 0 ? (
+                      <p className="text-muted-foreground">
+                        No semantic neighbors above 35% yet.{" "}
+                        <Link
+                          href="/discover?tab=connections"
+                          className="text-primary hover:underline"
+                        >
+                          Compute in Discover
+                        </Link>
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {relatedConnections.map((conn) => {
+                          const other =
+                            conn.note_a.id === selectedNote.id ? conn.note_b : conn.note_a;
+                          const busy = explainingConnId === conn.id;
+                          return (
+                            <div
+                              key={conn.id}
+                              className="rounded-md border border-border bg-background p-2.5"
+                            >
+                              <div className="flex items-start justify-between gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => selectNote(other.id)}
+                                  className="min-w-0 flex-1 truncate text-left font-medium text-foreground hover:text-primary hover:underline"
+                                >
+                                  {other.title}
+                                </button>
+                                <span className="shrink-0 rounded bg-primary-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                                  {Math.round(conn.similarity * 100)}%
+                                </span>
+                              </div>
 
-                        <div className="mt-1.5 flex items-center justify-between gap-1.5">
-                          <Badge
-                            variant={conn.has_wikilink ? "secondary" : "warning"}
-                            className="h-4 px-1.5 text-[9.5px]"
-                          >
-                            {conn.has_wikilink ? "Wikilinked" : "Hidden Link"}
-                          </Badge>
+                              <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                                <Badge
+                                  variant={conn.has_wikilink ? "secondary" : "warning"}
+                                  className="h-4 px-1.5 text-[9.5px]"
+                                >
+                                  {conn.has_wikilink ? "Wikilinked" : "Hidden Link"}
+                                </Badge>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleExplainRelated(conn)}
+                                  className="inline-flex items-center gap-1 text-[10.5px] font-medium text-primary hover:underline disabled:opacity-50"
+                                >
+                                  {busy ? (
+                                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-2.5 w-2.5" />
+                                  )}
+                                  {conn.explanation ? "Re-explain" : "Explain"}
+                                </button>
+                              </div>
+
+                              {conn.explanation && (
+                                <div className="mt-2 border-t border-border/70 pt-2 text-[11px] leading-relaxed text-muted-foreground">
+                                  <p>{conn.explanation}</p>
+                                  {conn.explanation_provider && (
+                                    <div className="mt-1.5">
+                                      <ProviderBadge
+                                        provider={conn.explanation_provider}
+                                        model={conn.explanation_model ?? "unknown"}
+                                        isLocalOnly={conn.explanation_is_local}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Backlinks */}
+                  <div>
+                    <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                      <ArrowDownLeft className="h-3 w-3" />
+                      Backlinks ({selectedNote.backlinks.length})
+                    </div>
+                    {selectedNote.backlinks.length === 0 ? (
+                      <p className="text-muted-foreground">No incoming [[wikilinks]].</p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {selectedNote.backlinks.map((b) => (
+                          <li key={b.note_id}>
+                            <button
+                              type="button"
+                              onClick={() => selectNote(b.note_id)}
+                              className="w-full truncate rounded border border-border bg-background px-2.5 py-1.5 text-left font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                            >
+                              {b.title}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* Outgoing Links */}
+                  <div>
+                    <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                      <ArrowUpRight className="h-3 w-3" />
+                      Outgoing Links ({selectedNote.outgoing_links.length})
+                    </div>
+                    {selectedNote.outgoing_links.length === 0 ? (
+                      <p className="text-muted-foreground">No outgoing [[wikilinks]].</p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {selectedNote.outgoing_links.map((link, idx) => (
+                          <li key={`${link.target_title}-${idx}`}>
+                            <button
+                              type="button"
+                              disabled={!link.resolved_note_id}
+                              onClick={() => {
+                                if (link.resolved_note_id) selectNote(link.resolved_note_id);
+                              }}
+                              className={cn(
+                                "w-full truncate rounded border border-border bg-background px-2.5 py-1.5 text-left transition-colors",
+                                link.resolved_note_id
+                                  ? "font-medium text-primary hover:border-primary/40"
+                                  : "cursor-default text-muted-foreground opacity-70"
+                              )}
+                            >
+                              [[{link.alias || link.target_title}]]
+                              {!link.resolved_note_id && " (unresolved)"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </TabsContent>
+
+              {/* TAB 2: DETAILS (Status, Hashes, Tags, Indexed Chunks) */}
+              <TabsContent
+                value="details"
+                className="themed-scroll mt-0 min-h-0 flex-1 overflow-y-auto p-4"
+              >
+                <div className="space-y-5 text-xs">
+                  {/* Index & Sync Status */}
+                  <div>
+                    <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                      Status
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <IndexStatusBadge status={selectedNote.index_status} />
+                      <SyncStatusBadge status={selectedNote.sync_status} />
+                    </div>
+                  </div>
+
+                  {/* Metadata & Version Hashes */}
+                  <div>
+                    <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                      Properties &amp; Hashes
+                    </div>
+                    <dl className="space-y-1.5 rounded-md border border-border bg-background p-2.5">
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Words</dt>
+                        <dd className="font-mono">{selectedNote.word_count.toLocaleString()}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Chunks</dt>
+                        <dd className="font-mono">{selectedNote.chunk_count}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Content Hash</dt>
+                        <dd className="font-mono text-[11px]">
+                          {selectedNote.content_hash.slice(0, 10)}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Indexed Hash</dt>
+                        <dd className="font-mono text-[11px] text-success">
+                          {selectedNote.indexed_hash?.slice(0, 10) ?? "none"}
+                        </dd>
+                      </div>
+                      {selectedNote.source_origin_path && (
+                        <div className="border-t border-border pt-1.5">
+                          <dt className="text-[10.5px] text-muted-foreground">Obsidian Source</dt>
+                          <dd className="mt-0.5 break-all font-mono text-[10px] text-foreground">
+                            {selectedNote.source_origin_path}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>
+
+                  {/* Tags */}
+                  <div>
+                    <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                      <Hash className="h-3 w-3" />
+                      Tags ({selectedNote.tags.length})
+                    </div>
+                    {selectedNote.tags.length === 0 ? (
+                      <p className="text-muted-foreground">No tags extracted.</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedNote.tags.map((t) => (
                           <button
+                            key={t}
                             type="button"
-                            disabled={busy}
-                            onClick={() => void handleExplainRelated(conn)}
-                            className="inline-flex items-center gap-1 text-[10.5px] font-medium text-primary hover:underline disabled:opacity-50"
+                            onClick={() => {
+                              setShowVaultPane(true);
+                              setSearchMode("filter");
+                              setSelectedTag(t);
+                            }}
+                            className="rounded border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-primary hover:border-primary/40"
                           >
-                            {busy ? (
-                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                            ) : (
-                              <Sparkles className="h-2.5 w-2.5" />
+                            #{t}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Indexed Chunks */}
+                  <div>
+                    <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                      <Layers className="h-3 w-3" />
+                      Indexed Chunks ({selectedNote.chunks.length})
+                    </div>
+                    <div className="space-y-1.5">
+                      {selectedNote.chunks.map((c) => {
+                        const isActiveChunk = urlChunkIdx === c.chunk_index;
+                        return (
+                          <button
+                            key={c.chunk_id}
+                            type="button"
+                            onClick={() => selectNote(selectedNote.id, c.chunk_index)}
+                            className={cn(
+                              "w-full rounded border p-2 text-left transition-colors",
+                              isActiveChunk
+                                ? "border-primary bg-primary-soft/60"
+                                : "border-border bg-background hover:border-border-strong"
                             )}
-                            {conn.explanation ? "Re-explain" : "Explain"}
-                          </button>
-                        </div>
-
-                        {conn.explanation && (
-                          <div className="mt-2 border-t border-border/70 pt-2 text-[11px] leading-relaxed text-muted-foreground">
-                            <p>{conn.explanation}</p>
-                            {conn.explanation_provider && (
-                              <div className="mt-1.5">
-                                <ProviderBadge
-                                  provider={conn.explanation_provider}
-                                  model={conn.explanation_model ?? "unknown"}
-                                  isLocalOnly={conn.explanation_is_local}
-                                />
+                          >
+                            <div className="flex items-center justify-between font-mono text-[10.5px] text-muted-foreground">
+                              <span>Chunk #{c.chunk_index}</span>
+                              <span>
+                                {c.page_number !== null
+                                  ? `p.${c.page_number}`
+                                  : `${c.text.length} ch`}
+                              </span>
+                            </div>
+                            {c.heading_path && (
+                              <div className="mt-0.5 truncate text-[11px] font-medium text-primary">
+                                {c.heading_path}
                               </div>
                             )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Backlinks */}
-            <div>
-              <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                <ArrowDownLeft className="h-3 w-3" />
-                Backlinks ({selectedNote.backlinks.length})
-              </div>
-              {selectedNote.backlinks.length === 0 ? (
-                <p className="text-muted-foreground">No incoming [[wikilinks]].</p>
-              ) : (
-                <ul className="space-y-1">
-                  {selectedNote.backlinks.map((b) => (
-                    <li key={b.note_id}>
-                      <button
-                        type="button"
-                        onClick={() => selectNote(b.note_id)}
-                        className="w-full truncate rounded border border-border bg-background px-2.5 py-1.5 text-left font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
-                      >
-                        {b.title}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            {/* Outgoing Links */}
-            <div>
-              <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                <ArrowUpRight className="h-3 w-3" />
-                Outgoing Links ({selectedNote.outgoing_links.length})
-              </div>
-              {selectedNote.outgoing_links.length === 0 ? (
-                <p className="text-muted-foreground">No outgoing [[wikilinks]].</p>
-              ) : (
-                <ul className="space-y-1">
-                  {selectedNote.outgoing_links.map((link, idx) => (
-                    <li key={`${link.target_title}-${idx}`}>
-                      <button
-                        type="button"
-                        disabled={!link.resolved_note_id}
-                        onClick={() => {
-                          if (link.resolved_note_id) selectNote(link.resolved_note_id);
-                        }}
-                        className={cn(
-                          "w-full truncate rounded border border-border bg-background px-2.5 py-1.5 text-left transition-colors",
-                          link.resolved_note_id
-                            ? "font-medium text-primary hover:border-primary/40"
-                            : "cursor-default text-muted-foreground opacity-70"
-                        )}
-                      >
-                        [[{link.alias || link.target_title}]]
-                        {!link.resolved_note_id && " (unresolved)"}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            {/* Tags */}
-            <div>
-              <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                <Hash className="h-3 w-3" />
-                Tags ({selectedNote.tags.length})
-              </div>
-              {selectedNote.tags.length === 0 ? (
-                <p className="text-muted-foreground">No tags extracted.</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedNote.tags.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => {
-                        setLeftTab("files");
-                        setSelectedTag(t);
-                      }}
-                      className="rounded border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-primary hover:border-primary/40"
-                    >
-                      #{t}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Metadata & Version Hashes */}
-            <div>
-              <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                Properties &amp; Index
-              </div>
-              <dl className="space-y-1.5 rounded-md border border-border bg-background p-2.5">
-                <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Words</dt>
-                  <dd className="font-mono">{selectedNote.word_count.toLocaleString()}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Chunks</dt>
-                  <dd className="font-mono">{selectedNote.chunk_count}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Content Hash</dt>
-                  <dd className="font-mono text-[11px]">
-                    {selectedNote.content_hash.slice(0, 10)}
-                  </dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Indexed Hash</dt>
-                  <dd className="font-mono text-[11px] text-success">
-                    {selectedNote.indexed_hash?.slice(0, 10) ?? "none"}
-                  </dd>
-                </div>
-                {selectedNote.source_origin_path && (
-                  <div className="border-t border-border pt-1.5">
-                    <dt className="text-[10.5px] text-muted-foreground">Obsidian Source</dt>
-                    <dd className="mt-0.5 break-all font-mono text-[10px] text-foreground">
-                      {selectedNote.source_origin_path}
-                    </dd>
+                            <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                              {c.text}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
-              </dl>
-            </div>
-
-            {/* Indexed Chunks */}
-            <div>
-              <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                <Layers className="h-3 w-3" />
-                Indexed Chunks ({selectedNote.chunks.length})
-              </div>
-              <div className="space-y-1.5">
-                {selectedNote.chunks.map((c) => {
-                  const isActiveChunk = urlChunkIdx === c.chunk_index;
-                  return (
-                    <button
-                      key={c.chunk_id}
-                      type="button"
-                      onClick={() => selectNote(selectedNote.id, c.chunk_index)}
-                      className={cn(
-                        "w-full rounded border p-2 text-left transition-colors",
-                        isActiveChunk
-                          ? "border-primary bg-primary-soft/60"
-                          : "border-border bg-background hover:border-border-strong"
-                      )}
-                    >
-                      <div className="flex items-center justify-between font-mono text-[10.5px] text-muted-foreground">
-                        <span>Chunk #{c.chunk_index}</span>
-                        <span>
-                          {c.page_number !== null
-                            ? `p.${c.page_number}`
-                            : `${c.text.length} ch`}
-                        </span>
-                      </div>
-                      {c.heading_path && (
-                        <div className="mt-0.5 truncate text-[11px] font-medium text-primary">
-                          {c.heading_path}
-                        </div>
-                      )}
-                      <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
-                        {c.text}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </aside>
+                </div>
+              </TabsContent>
+            </Tabs>
+          </aside>
+        </>
       )}
+
+      {/* Controlled Delete Confirmation Dialog (mounted outside DropdownMenu) */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete &ldquo;{selectedNote?.title}&rdquo;?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the managed copy, SQLite metadata, FTS5 entry, and all ChromaDB vectors.
+              Your original external Obsidian vault is never modified.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDelete();
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleting ? "Deleting…" : "Delete Note"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
