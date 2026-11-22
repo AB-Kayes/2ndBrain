@@ -143,6 +143,67 @@ CREATE TABLE IF NOT EXISTS insights (
 );
 
 CREATE INDEX IF NOT EXISTS idx_insights_created ON insights(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS eval_questions (
+    id TEXT PRIMARY KEY,
+    question TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'conceptual'
+        CHECK(category IN ('conceptual', 'factual', 'multi_note', 'paraphrase', 'out_of_vault')),
+    expected_note_ids_json TEXT NOT NULL DEFAULT '[]',
+    ground_truth_locked_at TEXT,
+    assigned_timing_order TEXT NOT NULL DEFAULT 'manual_first'
+        CHECK(assigned_timing_order IN ('manual_first', 'ai_first')),
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_questions_locked ON eval_questions(ground_truth_locked_at);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id TEXT PRIMARY KEY,
+    run_type TEXT NOT NULL DEFAULT 'retrieval'
+        CHECK(run_type IN ('retrieval', 'refusal')),
+    top_k INTEGER NOT NULL DEFAULT 10,
+    question_count INTEGER NOT NULL DEFAULT 0,
+    metrics_json TEXT NOT NULL DEFAULT '{}',
+    details_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_runs_created ON eval_runs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS eval_groundedness_reviews (
+    id TEXT PRIMARY KEY,
+    eval_question_id TEXT REFERENCES eval_questions(id) ON DELETE SET NULL,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    refused INTEGER NOT NULL DEFAULT 0,
+    expected_refusal INTEGER NOT NULL DEFAULT 0,
+    provider_used TEXT NOT NULL DEFAULT 'none',
+    model_used TEXT NOT NULL DEFAULT 'unknown',
+    citations_json TEXT NOT NULL DEFAULT '[]',
+    claims_json TEXT NOT NULL DEFAULT '[]',
+    reviewer_note TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_grounded_created ON eval_groundedness_reviews(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS eval_timing_trials (
+    id TEXT PRIMARY KEY,
+    eval_question_id TEXT NOT NULL REFERENCES eval_questions(id) ON DELETE CASCADE,
+    order_used TEXT NOT NULL CHECK(order_used IN ('manual_first', 'ai_first')),
+    manual_seconds REAL NOT NULL CHECK(manual_seconds >= 0),
+    ai_seconds REAL NOT NULL CHECK(ai_seconds >= 0),
+    manual_found INTEGER NOT NULL DEFAULT 1,
+    ai_found INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_timing_question ON eval_timing_trials(eval_question_id);
 """
 
 

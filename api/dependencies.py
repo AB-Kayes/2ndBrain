@@ -12,6 +12,7 @@ from adapters.llm.resilient_gateway import (
 )
 from adapters.vector.chroma_adapter import ChromaVectorStore
 from application.connection_service import ConnectionService
+from application.evaluation_service import EvaluationService
 from application.graph_service import GraphService
 from application.insight_service import InsightService
 from application.rag_service import RAGService
@@ -37,6 +38,7 @@ class AppContainer:
     connection_service: ConnectionService
     insight_service: InsightService
     graph_service: GraphService
+    evaluation_service: EvaluationService
     _uses_custom_llm: bool = False
 
     def refresh_llm_gateway(self) -> None:
@@ -102,6 +104,12 @@ def build_container(
         db=db,
         vector_store=vector_store,
     )
+    evaluation_service = EvaluationService(
+        db=db,
+        search_service=search_service,
+        rag_service=rag_service,
+        connection_service=connection_service,
+    )
     return AppContainer(
         settings=settings,
         db=db,
@@ -114,6 +122,7 @@ def build_container(
         connection_service=connection_service,
         insight_service=insight_service,
         graph_service=graph_service,
+        evaluation_service=evaluation_service,
         _uses_custom_llm=(llm_gateway_override is not None),
     )
 

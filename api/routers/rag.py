@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from api.dependencies import AppContainer, get_container
+from domain.errors import SecondBrainError
 
 router = APIRouter(prefix="/api/v1/rag", tags=["RAG"])
 
@@ -42,16 +43,22 @@ async def ask_question_stream(
     container: AppContainer = Depends(get_container),
 ) -> StreamingResponse:
     async def event_stream() -> AsyncIterator[str]:
-        async for evt in container.rag_service.ask_stream(
-            payload.question,
-            top_k=payload.top_k,
-            tag=payload.tag,
-            note_ids=payload.note_ids,
-            save_history=payload.save_history,
-        ):
-            event_name = evt["event"]
-            data_json = json.dumps(evt["data"], ensure_ascii=False)
-            yield f"event: {event_name}\ndata: {data_json}\n\n"
+        try:
+            async for evt in container.rag_service.ask_stream(
+                payload.question,
+                top_k=payload.top_k,
+                tag=payload.tag,
+                note_ids=payload.note_ids,
+                save_history=payload.save_history,
+            ):
+                event_name = evt["event"]
+                data_json = json.dumps(evt["data"], ensure_ascii=False)
+                yield f"event: {event_name}\ndata: {data_json}\n\n"
+        except SecondBrainError as exc:
+            err_json = json.dumps(
+                {"code": "llm_error", "detail": exc.message}, ensure_ascii=False
+            )
+            yield f"event: error\ndata: {err_json}\n\n"
 
     return StreamingResponse(
         event_stream(),

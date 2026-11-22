@@ -919,3 +919,278 @@ export function getKnowledgeGraph(params?: {
   const qs = sp.toString();
   return apiRequest<GraphResponse>(`/api/v1/graph${qs ? `?${qs}` : ""}`);
 }
+
+// ── Section 5 Evaluation Lab ──────────────────────────────────────────────────
+export type EvalCategory =
+  | "conceptual"
+  | "factual"
+  | "multi_note"
+  | "paraphrase"
+  | "out_of_vault";
+export type TimingOrder = "manual_first" | "ai_first";
+export type ClaimVerdict =
+  | "pending"
+  | "supported"
+  | "unsupported"
+  | "uncited"
+  | "unverifiable";
+
+export interface EvalQuestion {
+  id: string;
+  question: string;
+  category: EvalCategory;
+  expected_note_ids: string[];
+  expected_notes: Array<{ id: string; title: string; relative_path: string }>;
+  ground_truth_locked_at: string | null;
+  is_locked: boolean;
+  assigned_timing_order: TimingOrder;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RetrievalEngineMetrics {
+  hit_at_5: number;
+  hit_at_10: number;
+  recall_at_5: number;
+  recall_at_10: number;
+  mrr: number;
+  avg_latency_ms: number;
+}
+
+export interface RetrievalQuestionDetail {
+  question_id: string;
+  question: string;
+  category: EvalCategory;
+  expected_note_ids: string[];
+  semantic: {
+    hit_at_5: number;
+    hit_at_10: number;
+    recall_at_5: number;
+    recall_at_10: number;
+    mrr: number;
+    first_relevant_rank: number | null;
+    latency_ms: number;
+    retrieved_note_ids: string[];
+  };
+  keyword: {
+    hit_at_5: number;
+    hit_at_10: number;
+    recall_at_5: number;
+    recall_at_10: number;
+    mrr: number;
+    first_relevant_rank: number | null;
+    latency_ms: number;
+    retrieved_note_ids: string[];
+  };
+}
+
+export interface EvalRetrievalRun {
+  id: string;
+  run_type: string;
+  top_k: number;
+  question_count: number;
+  metrics: {
+    semantic: RetrievalEngineMetrics;
+    keyword: RetrievalEngineMetrics;
+    delta_semantic_minus_keyword: {
+      hit_at_5: number;
+      hit_at_10: number;
+      recall_at_10: number;
+      mrr: number;
+    };
+  };
+  details: RetrievalQuestionDetail[];
+  created_at: string;
+}
+
+export interface EvalClaim {
+  id: string;
+  text: string;
+  cited_indices: number[];
+  verdict: ClaimVerdict;
+  note: string;
+}
+
+export interface EvalGroundednessReview {
+  id: string;
+  eval_question_id: string | null;
+  question: string;
+  answer: string;
+  refused: boolean;
+  expected_refusal: boolean;
+  refusal_correct: boolean;
+  provider_used: string;
+  model_used: string;
+  citations: CitationItem[];
+  claims: EvalClaim[];
+  claim_counts: Record<ClaimVerdict, number>;
+  groundedness_rate: number | null;
+  reviewer_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvalTimingTrial {
+  id: string;
+  eval_question_id: string;
+  question?: string;
+  order_used: TimingOrder;
+  manual_seconds: number;
+  ai_seconds: number;
+  seconds_saved: number;
+  manual_found: boolean;
+  ai_found: boolean;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface EvalSummaryPayload {
+  benchmark: {
+    total_questions: number;
+    locked_questions: number;
+    in_vault_questions: number;
+    out_of_vault_questions: number;
+    target_range: string;
+  };
+  latest_retrieval_run: EvalRetrievalRun | null;
+  groundedness: {
+    review_count: number;
+    reviewed_claims: number;
+    claim_counts: Record<ClaimVerdict, number>;
+    supported_rate: number | null;
+    unsupported_rate: number | null;
+    uncited_rate: number | null;
+    out_of_vault_tested: number;
+    out_of_vault_refusal_rate: number | null;
+  };
+  connections: {
+    total_pairs: number;
+    rated_count: number;
+    mean_rating: number | null;
+    helpful_rate: number | null;
+    by_stratum: Record<
+      ConnectionStratum,
+      {
+        total_pairs: number;
+        rated_count: number;
+        mean_rating: number | null;
+        helpful_rate: number | null;
+      }
+    >;
+  };
+  timing: {
+    trial_count: number;
+    manual_first_count: number;
+    ai_first_count: number;
+    mean_manual_seconds: number | null;
+    median_manual_seconds: number | null;
+    mean_ai_seconds: number | null;
+    median_ai_seconds: number | null;
+    mean_seconds_saved: number | null;
+    percent_time_saved: number | null;
+  };
+  generated_at: string;
+}
+
+export function getEvalSummary(): Promise<EvalSummaryPayload> {
+  return apiRequest<EvalSummaryPayload>("/api/v1/eval/summary");
+}
+
+export function listEvalQuestions(): Promise<{ items: EvalQuestion[]; total: number }> {
+  return apiRequest<{ items: EvalQuestion[]; total: number }>("/api/v1/eval/questions");
+}
+
+export function createEvalQuestion(payload: {
+  question: string;
+  category: EvalCategory;
+  expected_note_ids: string[];
+  lock_immediately?: boolean;
+  notes?: string;
+}): Promise<EvalQuestion> {
+  return apiRequest<EvalQuestion>("/api/v1/eval/questions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function lockEvalQuestion(questionId: string): Promise<EvalQuestion> {
+  return apiRequest<EvalQuestion>(`/api/v1/eval/questions/${encodeURIComponent(questionId)}/lock`, {
+    method: "POST",
+  });
+}
+
+export function lockAllEvalQuestions(): Promise<{ locked_count: number; skipped_count: number }> {
+  return apiRequest<{ locked_count: number; skipped_count: number }>(
+    "/api/v1/eval/questions/lock-all",
+    { method: "POST" }
+  );
+}
+
+export function deleteEvalQuestion(questionId: string): Promise<{ deleted: boolean; id: string }> {
+  return apiRequest<{ deleted: boolean; id: string }>(
+    `/api/v1/eval/questions/${encodeURIComponent(questionId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function runRetrievalBenchmark(payload?: {
+  locked_only?: boolean;
+  top_k?: number;
+}): Promise<EvalRetrievalRun> {
+  return apiRequest<EvalRetrievalRun>("/api/v1/eval/retrieval/run", {
+    method: "POST",
+    body: JSON.stringify(payload ?? { locked_only: true, top_k: 10 }),
+  });
+}
+
+export function listGroundednessReviews(): Promise<{
+  items: EvalGroundednessReview[];
+  total: number;
+}> {
+  return apiRequest<{ items: EvalGroundednessReview[]; total: number }>("/api/v1/eval/groundedness");
+}
+
+export function runGroundednessSample(payload: {
+  eval_question_id?: string;
+  question?: string;
+  expected_refusal?: boolean;
+  top_k?: number;
+}): Promise<EvalGroundednessReview> {
+  return apiRequest<EvalGroundednessReview>("/api/v1/eval/groundedness/run", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateGroundednessReview(
+  reviewId: string,
+  payload: { claims: EvalClaim[]; reviewer_note?: string }
+): Promise<EvalGroundednessReview> {
+  return apiRequest<EvalGroundednessReview>(
+    `/api/v1/eval/groundedness/${encodeURIComponent(reviewId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function listTimingTrials(): Promise<{ items: EvalTimingTrial[]; total: number }> {
+  return apiRequest<{ items: EvalTimingTrial[]; total: number }>("/api/v1/eval/timing");
+}
+
+export function recordTimingTrial(payload: {
+  eval_question_id: string;
+  manual_seconds: number;
+  ai_seconds: number;
+  order_used?: TimingOrder;
+  manual_found?: boolean;
+  ai_found?: boolean;
+  notes?: string;
+}): Promise<EvalTimingTrial> {
+  return apiRequest<EvalTimingTrial>("/api/v1/eval/timing", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

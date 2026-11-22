@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,7 @@ class ChromaVectorStore:
     def __init__(self, chroma_dir: Path) -> None:
         self._chroma_dir = Path(chroma_dir)
         self._chroma_dir.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
         self._client = chromadb.PersistentClient(path=str(self._chroma_dir))
         self._chunks = self._client.get_or_create_collection(
             name=self.CHUNKS_COLLECTION,
@@ -70,14 +73,17 @@ class ChromaVectorStore:
             for c in chunks
         ]
 
+        def _upsert_sync() -> None:
+            with self._lock:
+                self._chunks.upsert(
+                    ids=ids,
+                    embeddings=embeddings,
+                    documents=docs,
+                    metadatas=metas,
+                )
+
         try:
-            await asyncio.to_thread(
-                self._chunks.upsert,
-                ids=ids,
-                embeddings=embeddings,
-                documents=docs,
-                metadatas=metas,
-            )
+            await asyncio.to_thread(_upsert_sync)
         except Exception as exc:
             raise VectorStoreError(f"Chroma chunk upsert failed: {exc}") from exc
 
@@ -185,18 +191,35 @@ class ChromaVectorStore:
         where: dict[str, Any] | None = None,
     ) -> list[VectorChunkHit]:
         def _query_sync() -> list[VectorChunkHit]:
-            total = self._chunks.count()
-            if total == 0:
-                return []
-            n_results = min(max(1, top_k), total)
-            kwargs: dict[str, Any] = {
-                "query_embeddings": [query_embedding],
-                "n_results": n_results,
-                "include": ["documents", "metadatas", "distances"],
-            }
-            if where:
-                kwargs["where"] = where
-            res = self._chunks.query(**kwargs)
+            with self._lock:
+                total = self._chunks.count()
+                if total == 0:
+                    return []
+                n_results = min(max(1, top_k), total)
+                kwargs: dict[str, Any] = {
+                    "query_embeddings": [query_embedding],
+                    "n_results": n_results,
+                    "include": ["documents", "metadatas", "distances"],
+                }
+                if where:
+                    kwargs["where"] = where
+
+                last_err: Exception | None = None
+                res: Any = None
+                for attempt in range(3):
+                    try:
+                        res = self._chunks.query(**kwargs)
+                        last_err = None
+                        break
+                    except Exception as exc:
+                        last_err = exc
+                        if "Nothing found on disk" in str(exc) and attempt < 2:
+                            time.sleep(0.05 * (attempt + 1))
+                            continue
+                        raise
+                if last_err is not None:
+                    raise last_err
+
             ids_list = (res.get("ids") or [[]])[0]
             docs_list = (res.get("documents") or [[]])[0]
             metas_list = (res.get("metadatas") or [[]])[0]

@@ -12,6 +12,7 @@ from api.dependencies import build_container
 from api.exception_handlers import register_exception_handlers
 from api.middleware.security import LocalhostSecurityMiddleware
 from api.routers.connections import router as connections_router
+from api.routers.evaluation import router as evaluation_router
 from api.routers.graph import router as graph_router
 from api.routers.health import router as health_router
 from api.routers.insights import router as insights_router
@@ -110,6 +111,7 @@ def create_app(
     app.include_router(connections_router)
     app.include_router(insights_router)
     app.include_router(graph_router)
+    app.include_router(evaluation_router)
     return app
 
 
