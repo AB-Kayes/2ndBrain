@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTheme } from "next-themes";
 import {
+  ChevronLeft,
   Cloud,
   Compass,
   Database,
@@ -17,8 +18,6 @@ import {
   MessageSquareText,
   Moon,
   Network,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Settings,
   Sun,
@@ -152,27 +151,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           collapsed ? "w-[56px]" : "w-[224px]"
         )}
       >
-        {/* Top Brand & Collapse Bar */}
+        {/* Top Brand Header */}
         <div
           className={cn(
             "flex h-11 shrink-0 items-center border-b border-sidebar-border px-3",
-            collapsed ? "justify-center px-1" : "justify-between"
+            collapsed && "justify-center px-1"
           )}
         >
           <Link href="/" aria-label="AI Second Brain" className="flex min-w-0 items-center">
             <SecondBrainLogo compact={collapsed} />
           </Link>
-          {!collapsed && (
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              aria-label="Collapse sidebar"
-              title="Collapse sidebar"
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
-          )}
         </div>
 
         {/* Quick Switcher */}
@@ -250,15 +238,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="shrink-0 border-t border-sidebar-border p-2">
           {collapsed ? (
             <div className="flex flex-col items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setCollapsed(false)}
-                aria-label="Expand sidebar"
-                title="Expand sidebar"
-                className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-              >
-                <PanelLeftOpen className="h-4 w-4" />
-              </button>
               <Link
                 href="/evaluation"
                 aria-label="Evaluation Lab"
@@ -354,6 +333,25 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Bottom Collapse / Expand Bar (AutoPings Placement) */}
+        <div className="shrink-0 border-t border-sidebar-border p-2">
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground",
+              collapsed && "justify-center"
+            )}
+          >
+            <ChevronLeft
+              className={cn("h-4 w-4 transition-transform", collapsed && "rotate-180")}
+            />
+            {!collapsed && <span>Collapse</span>}
+          </button>
         </div>
       </aside>
 
