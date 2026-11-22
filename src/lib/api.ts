@@ -495,6 +495,30 @@ export async function commitObsidianSync(payload: {
 }
 
 // ── Search ────────────────────────────────────────────────────────────────────
+export function semanticSearch(payload: {
+  query: string;
+  top_k?: number;
+  tag?: string | null;
+  file_type?: string | null;
+}): Promise<SearchEngineResult> {
+  return apiRequest<SearchEngineResult>("/api/v1/search/semantic", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function keywordSearch(payload: {
+  query: string;
+  top_k?: number;
+  tag?: string | null;
+  file_type?: string | null;
+}): Promise<SearchEngineResult> {
+  return apiRequest<SearchEngineResult>("/api/v1/search/keyword", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function compareSearch(payload: {
   query: string;
   top_k?: number;

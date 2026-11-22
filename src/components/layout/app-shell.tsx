@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTheme } from "next-themes";
 import {
   Cloud,
+  Compass,
   Database,
   FileText,
   FlaskConical,
-  GitBranch,
   Keyboard,
-  LayoutDashboard,
   Lock,
   Menu,
   MessageSquareText,
@@ -22,13 +21,13 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
-  Sparkles,
   Sun,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { SecondBrainLogo } from "@/components/layout/second-brain-logo";
 import { CommandPalette } from "@/components/secondbrain/command-palette";
+import { SettingsDialog, openSettingsModal } from "@/components/secondbrain/settings-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -47,54 +46,20 @@ interface NavItem {
   shortcut: string;
 }
 
-const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
-  {
-    group: "Vault",
-    items: [
-      { href: "/", label: "Overview", icon: LayoutDashboard, shortcut: "G D" },
-      { href: "/notes", label: "Notes", icon: FileText, shortcut: "G N" },
-      { href: "/search", label: "Search Compare", icon: Search, shortcut: "G S" },
-      { href: "/ask", label: "Ask AI", icon: MessageSquareText, shortcut: "G A" },
-    ],
-  },
-  {
-    group: "Discovery",
-    items: [
-      { href: "/connections", label: "Connections", icon: GitBranch, shortcut: "G C" },
-      { href: "/insights", label: "Insights", icon: Sparkles, shortcut: "G I" },
-      { href: "/graph", label: "Graph View", icon: Network, shortcut: "G G" },
-    ],
-  },
-  {
-    group: "System",
-    items: [
-      { href: "/evaluation", label: "Evaluation Lab", icon: FlaskConical, shortcut: "G E" },
-      { href: "/settings", label: "Settings", icon: Settings, shortcut: "G ," },
-    ],
-  },
-];
-
-const MOBILE_NAV = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
-  { href: "/notes", label: "Notes", icon: FileText },
-  { href: "/ask", label: "Ask", icon: MessageSquareText },
-  { href: "/search", label: "Search", icon: Search },
+const PRIMARY_NAV: NavItem[] = [
+  { href: "/", label: "Workspace", icon: FileText, shortcut: "G W" },
+  { href: "/ask", label: "Ask AI", icon: MessageSquareText, shortcut: "G A" },
+  { href: "/discover", label: "Discover", icon: Compass, shortcut: "G D" },
+  { href: "/graph", label: "Graph View", icon: Network, shortcut: "G G" },
 ];
 
 const ROUTE_META: Record<string, { title: string; section: string; icon: LucideIcon }> = {
-  "/": { title: "Overview", section: "Vault", icon: LayoutDashboard },
-  "/notes": { title: "Notes", section: "Vault", icon: FileText },
-  "/search": { title: "Search Compare", section: "Vault", icon: Search },
+  "/": { title: "Workspace", section: "Vault", icon: FileText },
   "/ask": { title: "Ask AI", section: "Vault", icon: MessageSquareText },
-  "/connections": { title: "Connections", section: "Discovery", icon: GitBranch },
-  "/insights": { title: "Insights", section: "Discovery", icon: Sparkles },
-  "/graph": { title: "Graph View", section: "Discovery", icon: Network },
+  "/discover": { title: "Discover", section: "Knowledge", icon: Compass },
+  "/graph": { title: "Graph View", section: "Knowledge", icon: Network },
   "/evaluation": { title: "Evaluation Lab", section: "System", icon: FlaskConical },
-  "/settings": { title: "Settings", section: "System", icon: Settings },
 };
-
-let persistentSidebarScrollTop = 0;
-let lastActiveSidebarHref: string | null = null;
 
 function normalizePath(path: string): string {
   if (!path || path === "/") return "/";
@@ -112,7 +77,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const { resolvedTheme, setTheme } = useTheme();
   const mainRef = useRef<HTMLElement>(null);
-  const desktopNavRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -163,39 +127,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 
-  const activeHref = NAV_GROUPS.flatMap((g) => g.items).find((i) =>
-    isRouteActive(i.href)
-  )?.href;
-
-  useLayoutEffect(() => {
-    const container = desktopNavRef.current;
-    if (!container || !activeHref) return;
-
-    container.scrollTop = persistentSidebarScrollTop;
-    if (lastActiveSidebarHref !== activeHref) {
-      lastActiveSidebarHref = activeHref;
-      if (activeHref === "/") {
-        container.scrollTop = 0;
-        persistentSidebarScrollTop = 0;
-        return;
-      }
-      const activeEl = container.querySelector<HTMLElement>('[data-active="true"]');
-      if (activeEl) {
-        const containerRect = container.getBoundingClientRect();
-        const activeRect = activeEl.getBoundingClientRect();
-        if (activeRect.top < containerRect.top || activeRect.bottom > containerRect.bottom) {
-          const targetTop = Math.max(0, activeEl.offsetTop - 96);
-          container.scrollTop = targetTop;
-          persistentSidebarScrollTop = targetTop;
-        }
-      }
-    }
-  }, [activeHref]);
-
   const activeMeta = ROUTE_META[pathname] ?? {
     title: "Workspace",
     section: "Vault",
-    icon: LayoutDashboard,
+    icon: FileText,
   };
   const ActiveIcon = activeMeta.icon;
   const isLocalOnly = health?.privacy_mode === "local_only";
@@ -210,11 +145,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
-      {/* Desktop Edge-to-Edge PKM Sidebar */}
+      {/* Desktop Edge-to-Edge PKM Sidebar (4 Clean Primary Items + Compact Utility Footer) */}
       <aside
         className={cn(
           "hidden h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-150 md:flex",
-          collapsed ? "w-[56px]" : "w-[232px]"
+          collapsed ? "w-[56px]" : "w-[224px]"
         )}
       >
         {/* Top Brand & Collapse Bar */}
@@ -240,122 +175,118 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        {/* Quick Switcher Trigger inside Sidebar */}
+        {/* Quick Switcher */}
         <div className={cn("shrink-0 px-2.5 pt-2.5 pb-1", collapsed && "flex justify-center px-1")}>
           <CommandPalette triggerVariant={collapsed ? "icon" : "sidebar"} />
         </div>
 
-        {/* Navigation Groups */}
-        <nav
-          ref={desktopNavRef}
-          onScroll={(e) => {
-            persistentSidebarScrollTop = e.currentTarget.scrollTop;
-          }}
-          className="themed-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2"
-        >
+        {/* Primary Navigation */}
+        <nav className="themed-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
           <TooltipProvider delayDuration={120}>
-            {NAV_GROUPS.map((group, groupIdx) => (
-              <div
-                key={group.group}
-                className={cn(
-                  groupIdx > 0 && "mt-4",
-                  collapsed && groupIdx > 0 && "border-t border-sidebar-border pt-3"
-                )}
-              >
-                {!collapsed && (
-                  <div className="mb-1 px-2 text-[10.5px] font-medium uppercase tracking-[0.09em] text-muted-foreground/85">
-                    {group.group}
-                  </div>
-                )}
-                <ul className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const active = isRouteActive(item.href);
-                    const Icon = item.icon;
-                    const linkNode = (
-                      <Link
-                        href={item.href}
-                        data-active={active ? "true" : undefined}
-                        className={cn(
-                          "group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors",
-                          active
-                            ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-                          collapsed && "justify-center px-0"
-                        )}
-                      >
-                        {active && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-primary"
-                          />
-                        )}
-                        <Icon
-                          className={cn(
-                            "h-4 w-4 shrink-0 transition-colors",
-                            active
-                              ? "text-primary"
-                              : "text-muted-foreground group-hover:text-foreground"
-                          )}
-                        />
-                        {!collapsed && (
-                          <>
-                            <span className="flex-1 truncate">{item.label}</span>
-                            <span className="font-mono text-[10px] text-muted-foreground/0 transition-opacity group-hover:text-muted-foreground/70">
-                              {item.shortcut}
-                            </span>
-                          </>
-                        )}
-                      </Link>
-                    );
+            <ul className="space-y-0.5">
+              {PRIMARY_NAV.map((item) => {
+                const active = isRouteActive(item.href);
+                const Icon = item.icon;
+                const linkNode = (
+                  <Link
+                    href={item.href}
+                    data-active={active ? "true" : undefined}
+                    className={cn(
+                      "group relative flex h-8.5 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors",
+                      active
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                      collapsed && "justify-center px-0"
+                    )}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-primary"
+                      />
+                    )}
+                    <Icon
+                      className={cn(
+                        "h-4 w-4 shrink-0 transition-colors",
+                        active
+                          ? "text-primary"
+                          : "text-muted-foreground group-hover:text-foreground"
+                      )}
+                    />
+                    {!collapsed && (
+                      <>
+                        <span className="flex-1 truncate">{item.label}</span>
+                        <span className="font-mono text-[10px] text-muted-foreground/0 transition-opacity group-hover:text-muted-foreground/70">
+                          {item.shortcut}
+                        </span>
+                      </>
+                    )}
+                  </Link>
+                );
 
-                    return (
-                      <li key={item.href}>
-                        {collapsed ? (
-                          <Tooltip>
-                            <TooltipTrigger asChild>{linkNode}</TooltipTrigger>
-                            <TooltipContent side="right" className="flex items-center gap-2 text-xs">
-                              <span>{item.label}</span>
-                              <span className="font-mono text-[10px] text-muted-foreground">
-                                {item.shortcut}
-                              </span>
-                            </TooltipContent>
-                          </Tooltip>
-                        ) : (
-                          linkNode
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
+                return (
+                  <li key={item.href}>
+                    {collapsed ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>{linkNode}</TooltipTrigger>
+                        <TooltipContent side="right" className="flex items-center gap-2 text-xs">
+                          <span>{item.label}</span>
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            {item.shortcut}
+                          </span>
+                        </TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      linkNode
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           </TooltipProvider>
         </nav>
 
-        {/* Sidebar Bottom Controls */}
-        <div
-          className={cn(
-            "shrink-0 border-t border-sidebar-border p-2",
-            collapsed ? "flex flex-col items-center gap-1" : "flex items-center justify-between gap-1"
-          )}
-        >
+        {/* Compact Utility Footer: Eval Lab + Settings Modal (⌘,) + Shortcuts + Theme */}
+        <div className="shrink-0 border-t border-sidebar-border p-2">
           {collapsed ? (
-            <>
+            <div className="flex flex-col items-center gap-1">
               <button
                 type="button"
                 onClick={() => setCollapsed(false)}
                 aria-label="Expand sidebar"
                 title="Expand sidebar"
-                className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
               >
                 <PanelLeftOpen className="h-4 w-4" />
+              </button>
+              <Link
+                href="/evaluation"
+                aria-label="Evaluation Lab"
+                title="Evaluation Lab (G E)"
+                className={cn(
+                  "grid h-8 w-8 place-items-center rounded-md transition-colors hover:bg-sidebar-accent",
+                  isRouteActive("/evaluation")
+                    ? "bg-sidebar-accent text-primary"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <FlaskConical className="h-4 w-4" />
+              </Link>
+              <button
+                type="button"
+                onClick={openSettingsModal}
+                aria-label="Settings"
+                title="Settings (⌘,)"
+                className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+              >
+                <Settings className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
                 aria-label="Toggle theme"
                 title="Toggle theme"
-                className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
               >
                 {mounted && resolvedTheme === "dark" ? (
                   <Sun className="h-4 w-4" />
@@ -363,31 +294,65 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Moon className="h-4 w-4" />
                 )}
               </button>
-            </>
+            </div>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={openShortcuts}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-              >
-                <Keyboard className="h-3.5 w-3.5" />
-                <span>Shortcuts</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-                aria-label="Toggle theme"
-                title="Toggle light/dark theme"
-                className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-              >
-                {mounted && resolvedTheme === "dark" ? (
-                  <Sun className="h-3.5 w-3.5" />
-                ) : (
-                  <Moon className="h-3.5 w-3.5" />
+            <div className="space-y-1">
+              <Link
+                href="/evaluation"
+                className={cn(
+                  "group relative flex h-7.5 items-center gap-2 rounded-md px-2 text-xs transition-colors",
+                  isRouteActive("/evaluation")
+                    ? "bg-sidebar-accent font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground"
                 )}
-              </button>
-            </>
+              >
+                {isRouteActive("/evaluation") && (
+                  <span className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-primary" />
+                )}
+                <FlaskConical
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    isRouteActive("/evaluation") ? "text-primary" : "text-muted-foreground"
+                  )}
+                />
+                <span className="flex-1 truncate">Eval Lab</span>
+                <span className="font-mono text-[10px] text-muted-foreground/60">G E</span>
+              </Link>
+
+              <div className="flex items-center justify-between gap-1 pt-0.5">
+                <button
+                  type="button"
+                  onClick={openSettingsModal}
+                  className="inline-flex h-7 flex-1 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  <span>Settings</span>
+                  <span className="ml-auto font-mono text-[10px] opacity-65">⌘,</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openShortcuts}
+                  aria-label="Keyboard shortcuts"
+                  title="Shortcuts (?)"
+                  className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                >
+                  <Keyboard className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+                  aria-label="Toggle theme"
+                  title="Toggle light/dark theme"
+                  className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                >
+                  {mounted && resolvedTheme === "dark" ? (
+                    <Sun className="h-3.5 w-3.5" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </aside>
@@ -404,11 +369,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => setMobileOpen(false)}
             />
             <motion.aside
-              initial={{ x: -264 }}
+              initial={{ x: -260 }}
               animate={{ x: 0 }}
-              exit={{ x: -264 }}
-              transition={{ duration: 0.18, ease: "easeOut" }}
-              className="fixed inset-y-0 left-0 z-50 flex w-[264px] flex-col border-r border-sidebar-border bg-sidebar md:hidden"
+              exit={{ x: -260 }}
+              transition={{ duration: 0.16, ease: "easeOut" }}
+              className="fixed inset-y-0 left-0 z-50 flex w-[260px] flex-col border-r border-sidebar-border bg-sidebar md:hidden"
             >
               <div className="flex h-11 items-center justify-between border-b border-sidebar-border px-3">
                 <Link href="/" onClick={() => setMobileOpen(false)}>
@@ -427,46 +392,58 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="flex-1 overflow-y-auto px-2 py-3"
                 onClick={() => setMobileOpen(false)}
               >
-                {NAV_GROUPS.map((group, idx) => (
-                  <div key={group.group} className={cn(idx > 0 && "mt-4")}>
-                    <div className="mb-1 px-2 text-[10.5px] font-medium uppercase tracking-[0.09em] text-muted-foreground">
-                      {group.group}
-                    </div>
-                    <ul className="space-y-0.5">
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
-                        const active = isRouteActive(item.href);
-                        return (
-                          <li key={item.href}>
-                            <Link
-                              href={item.href}
-                              className={cn(
-                                "relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm",
-                                active
-                                  ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                                  : "text-sidebar-foreground/80"
-                              )}
-                            >
-                              {active && (
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-primary"
-                                />
-                              )}
-                              <Icon
-                                className={cn(
-                                  "h-4 w-4",
-                                  active ? "text-primary" : "text-muted-foreground"
-                                )}
-                              />
-                              {item.label}
-                            </Link>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ))}
+                <ul className="space-y-0.5">
+                  {PRIMARY_NAV.map((item) => {
+                    const Icon = item.icon;
+                    const active = isRouteActive(item.href);
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          className={cn(
+                            "relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm",
+                            active
+                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                              : "text-sidebar-foreground/80"
+                          )}
+                        >
+                          {active && (
+                            <span className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-primary" />
+                          )}
+                          <Icon
+                            className={cn(
+                              "h-4 w-4",
+                              active ? "text-primary" : "text-muted-foreground"
+                            )}
+                          />
+                          {item.label}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                  <li className="mt-3 border-t border-sidebar-border pt-3">
+                    <Link
+                      href="/evaluation"
+                      className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground"
+                    >
+                      <FlaskConical className="h-4 w-4" />
+                      Eval Lab
+                    </Link>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        openSettingsModal();
+                      }}
+                      className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-muted-foreground"
+                    >
+                      <Settings className="h-4 w-4" />
+                      Settings
+                    </button>
+                  </li>
+                </ul>
               </nav>
             </motion.aside>
           </>
@@ -475,7 +452,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Full-Bleed Main Workspace Pane */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        {/* Slim Workspace Top Strip (Obsidian-style tab/header bar) */}
+        {/* Slim Workspace Top Strip */}
         <header className="z-20 flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-3.5 md:px-5">
           <div className="flex min-w-0 items-center gap-2 text-[13px]">
             <button
@@ -487,9 +464,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu className="h-4 w-4" />
             </button>
 
-            <span className="hidden text-muted-foreground md:inline">
-              {activeMeta.section}
-            </span>
+            <span className="hidden text-muted-foreground md:inline">{activeMeta.section}</span>
             <span className="hidden text-muted-foreground/45 md:inline">/</span>
             <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
               <ActiveIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
@@ -498,7 +473,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Mobile quick jump trigger */}
             <button
               type="button"
               onClick={openPalette}
@@ -508,9 +482,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Search className="h-4 w-4" />
             </button>
 
-            {/* Privacy Indicator */}
-            <Link
-              href="/settings"
+            {/* Privacy Policy Pill -> Opens Settings Modal */}
+            <button
+              type="button"
+              onClick={openSettingsModal}
               className={cn(
                 "hidden items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors sm:inline-flex",
                 isLocalOnly
@@ -529,9 +504,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <span>Cloud Allowed</span>
                 </>
               )}
-            </Link>
+            </button>
 
-            {/* Vault & Backend Status Popover */}
+            {/* Vault Engine Popover */}
             <Popover>
               <PopoverTrigger asChild>
                 <button
@@ -584,12 +559,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span>FastAPI Port</span>
-                    <span className="font-mono text-foreground">
-                      :{health?.backend_port ?? 8001}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
                     <span>Privacy Policy</span>
                     <span className="font-mono text-foreground">
                       {health?.privacy_mode ?? "unknown"}
@@ -599,7 +568,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               </PopoverContent>
             </Popover>
 
-            {/* Mobile Theme Toggle */}
             <button
               type="button"
               className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
@@ -619,7 +587,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main
           ref={mainRef}
           id="app-main"
-          className="themed-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-16 md:pb-0"
+          className="themed-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-14 md:pb-0"
         >
           {children}
         </main>
@@ -653,7 +621,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-3 font-mono">
             <span>{stats?.embedding_model.split("/").pop() ?? "all-MiniLM-L6-v2"}</span>
             <span className="text-border-strong">|</span>
-            <span>{isLocalOnly ? "local_only" : "cloud_allowed"}</span>
+            <button
+              type="button"
+              onClick={openSettingsModal}
+              className="transition-colors hover:text-foreground"
+            >
+              {isLocalOnly ? "local_only" : "cloud_allowed"}
+            </button>
             <span className="text-border-strong">|</span>
             <button
               type="button"
@@ -668,7 +642,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Mobile Bottom Nav */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex h-14 items-center justify-around border-t border-border bg-background/95 backdrop-blur-sm md:hidden">
-        {MOBILE_NAV.map((item) => {
+        {PRIMARY_NAV.map((item) => {
           const Icon = item.icon;
           const active = isRouteActive(item.href);
           return (
@@ -686,6 +660,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           );
         })}
       </nav>
+
+      {/* Global Settings Modal (⌘,) */}
+      <SettingsDialog />
     </div>
   );
 }

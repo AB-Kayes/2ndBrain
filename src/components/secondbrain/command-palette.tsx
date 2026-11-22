@@ -4,19 +4,18 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
+  Compass,
   FileText,
   FlaskConical,
-  GitBranch,
   Keyboard,
-  LayoutDashboard,
   MessageSquareText,
   Network,
   Search,
   Settings,
-  Sparkles,
   SunMoon,
   type LucideIcon,
 } from "lucide-react";
+import { openSettingsModal } from "@/components/secondbrain/settings-dialog";
 import {
   CommandDialog,
   CommandEmpty,
@@ -37,29 +36,22 @@ import { cn } from "@/lib/utils";
 
 const SHORTCUTS = [
   { keys: ["⌘", "K"], label: "Open quick switcher", group: "General" },
+  { keys: ["⌘", ","], label: "Open Settings modal", group: "General" },
   { keys: ["?"], label: "Show keyboard shortcuts", group: "General" },
   { keys: ["Esc"], label: "Close modal or palette", group: "General" },
-  { keys: ["G", "D"], label: "Go to Dashboard", group: "Navigation" },
-  { keys: ["G", "N"], label: "Go to Vault & Notes", group: "Navigation" },
+  { keys: ["G", "W"], label: "Go to Workspace (Notes & Search)", group: "Navigation" },
   { keys: ["G", "A"], label: "Go to Ask AI (RAG)", group: "Navigation" },
-  { keys: ["G", "S"], label: "Go to Search Compare", group: "Navigation" },
-  { keys: ["G", "C"], label: "Go to Connections", group: "Navigation" },
-  { keys: ["G", "I"], label: "Go to Insights", group: "Navigation" },
-  { keys: ["G", "G"], label: "Go to 2D Graph", group: "Navigation" },
+  { keys: ["G", "D"], label: "Go to Discover (Connections & Insights)", group: "Navigation" },
+  { keys: ["G", "G"], label: "Go to 2D Graph View", group: "Navigation" },
   { keys: ["G", "E"], label: "Go to Evaluation Lab", group: "Navigation" },
-  { keys: ["G", ","], label: "Go to Settings", group: "Navigation" },
 ];
 
 const GOTO_ROUTES: Record<string, string> = {
-  d: "/",
-  n: "/notes",
+  w: "/",
   a: "/ask",
-  s: "/search",
-  c: "/connections",
-  i: "/insights",
+  d: "/discover",
   g: "/graph",
   e: "/evaluation",
-  ",": "/settings",
 };
 
 function isTypingElement(el: EventTarget | null): boolean {
@@ -76,7 +68,7 @@ function isTypingElement(el: EventTarget | null): boolean {
 interface PaletteCommand {
   id: string;
   label: string;
-  group: "Workspace" | "Discovery" | "System" | "Actions";
+  group: "Views" | "Actions";
   icon: LucideIcon;
   href?: string;
   keywords?: string;
@@ -100,18 +92,75 @@ export function CommandPalette({
 
   const commands = useMemo<PaletteCommand[]>(
     () => [
-      { id: "dash", label: "Dashboard", group: "Workspace", icon: LayoutDashboard, href: "/", hint: "G D" },
-      { id: "notes", label: "Vault & Notes", group: "Workspace", icon: FileText, href: "/notes", keywords: "obsidian markdown editor", hint: "G N" },
-      { id: "ask", label: "Ask AI (RAG)", group: "Workspace", icon: MessageSquareText, href: "/ask", keywords: "chat citations llama", hint: "G A" },
-      { id: "search", label: "Search Compare", group: "Workspace", icon: Search, href: "/search", keywords: "semantic keyword fts5", hint: "G S" },
-      { id: "connections", label: "Connections", group: "Discovery", icon: GitBranch, href: "/connections", keywords: "related notes links", hint: "G C" },
-      { id: "insights", label: "Insights", group: "Discovery", icon: Sparkles, href: "/insights", keywords: "clusters summaries", hint: "G I" },
-      { id: "graph", label: "Knowledge Graph", group: "Discovery", icon: Network, href: "/graph", keywords: "2d wikilinks", hint: "G G" },
-      { id: "eval", label: "Evaluation Lab", group: "System", icon: FlaskConical, href: "/evaluation", keywords: "metrics groundedness mrr", hint: "G E" },
-      { id: "settings", label: "Settings", group: "System", icon: Settings, href: "/settings", keywords: "llm groq gemini ollama privacy", hint: "G ," },
+      {
+        id: "workspace",
+        label: "Workspace (Notes & Search)",
+        group: "Views",
+        icon: FileText,
+        href: "/",
+        keywords: "notes obsidian markdown editor files",
+        hint: "G W",
+      },
+      {
+        id: "ask",
+        label: "Ask AI (RAG)",
+        group: "Views",
+        icon: MessageSquareText,
+        href: "/ask",
+        keywords: "chat citations llama streaming",
+        hint: "G A",
+      },
+      {
+        id: "discover",
+        label: "Discover (Connections & Insights)",
+        group: "Views",
+        icon: Compass,
+        href: "/discover",
+        keywords: "related notes links clusters summaries",
+        hint: "G D",
+      },
+      {
+        id: "graph",
+        label: "Knowledge Graph",
+        group: "Views",
+        icon: Network,
+        href: "/graph",
+        keywords: "2d wikilinks minimap canvas",
+        hint: "G G",
+      },
+      {
+        id: "eval",
+        label: "Evaluation Lab",
+        group: "Views",
+        icon: FlaskConical,
+        href: "/evaluation",
+        keywords: "metrics groundedness mrr section 5",
+        hint: "G E",
+      },
+      {
+        id: "search-compare",
+        label: "Compare Search (Semantic vs. FTS5)",
+        group: "Actions",
+        icon: Search,
+        keywords: "semantic keyword fts5 compare",
+        action: () => {
+          router.push("/?compare=1");
+          window.dispatchEvent(new Event("secondbrain:open-search-compare"));
+        },
+      },
+      {
+        id: "settings",
+        label: "Open Settings",
+        group: "Actions",
+        icon: Settings,
+        keywords: "llm groq gemini ollama privacy api keys",
+        hint: "⌘ ,",
+        action: () => openSettingsModal(),
+      },
       {
         id: "theme",
-        label: resolvedTheme === "dark" ? "Switch to Paper Light theme" : "Switch to Obsidian Dark theme",
+        label:
+          resolvedTheme === "dark" ? "Switch to Paper Light theme" : "Switch to Obsidian Dark theme",
         group: "Actions",
         icon: SunMoon,
         action: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
@@ -126,11 +175,11 @@ export function CommandPalette({
         keywords: "hotkeys help",
       },
     ],
-    [resolvedTheme, setTheme]
+    [resolvedTheme, setTheme, router]
   );
 
   const grouped = useMemo(() => {
-    const order: PaletteCommand["group"][] = ["Workspace", "Discovery", "System", "Actions"];
+    const order: PaletteCommand["group"][] = ["Views", "Actions"];
     return order.map((group) => ({
       group,
       items: commands.filter((c) => c.group === group),
@@ -208,7 +257,7 @@ export function CommandPalette({
           )}
         >
           <Search className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1 truncate text-left">Quick switcher…</span>
+          <span className="flex-1 truncate text-left">Quick jump…</span>
           <kbd className="rounded border border-border bg-surface-inset px-1 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
             ⌘K
           </kbd>
@@ -230,7 +279,7 @@ export function CommandPalette({
       )}
 
       <CommandDialog open={open} onOpenChange={setOpen}>
-        <CommandInput placeholder="Jump to workspace view, note, or command…" />
+        <CommandInput placeholder="Jump to view, search compare, or command…" />
         <CommandList className="themed-scroll">
           <CommandEmpty>No matches found.</CommandEmpty>
           {grouped.map((g, idx) => (
@@ -268,7 +317,7 @@ export function CommandPalette({
               <kbd className="rounded border border-border bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] font-semibold">
                 G
               </kbd>{" "}
-              then a key to jump anywhere in your vault.
+              then a key to jump anywhere in your Second Brain.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

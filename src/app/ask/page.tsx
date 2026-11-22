@@ -2,12 +2,14 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
   Clock,
+  FileText,
   History,
   Loader2,
   MessageSquareText,
@@ -16,12 +18,14 @@ import {
   ShieldAlert,
   Square,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProviderBadge } from "@/components/secondbrain/badges";
 import { ConfirmAction } from "@/components/secondbrain/confirm-action";
 import { PlatformMarkdown } from "@/components/secondbrain/markdown-renderer";
 import { EmptyState } from "@/components/secondbrain/primitives";
+import { openSettingsModal } from "@/components/secondbrain/settings-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,6 +45,7 @@ import {
   askRag,
   clearRagHistory,
   deleteRagHistoryItem,
+  getNoteDetail,
   listRagHistory,
   listTags,
   streamRagAsk,
@@ -52,6 +57,11 @@ import {
 import { cn } from "@/lib/utils";
 
 function AskRagInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const scopedNoteIdParam = searchParams.get("note");
+
+  const [scopedNote, setScopedNote] = useState<{ id: string; title: string } | null>(null);
   const [question, setQuestion] = useState("");
   const [topK, setTopK] = useState("6");
   const [tag, setTag] = useState("__all__");
@@ -93,6 +103,24 @@ function AskRagInner() {
     };
   }, [loadMeta]);
 
+  useEffect(() => {
+    if (!scopedNoteIdParam) {
+      setScopedNote(null);
+      return;
+    }
+    let cancelled = false;
+    getNoteDetail(scopedNoteIdParam)
+      .then((detail) => {
+        if (!cancelled) setScopedNote({ id: detail.id, title: detail.title });
+      })
+      .catch(() => {
+        if (!cancelled) setScopedNote(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scopedNoteIdParam]);
+
   const runAsk = async (rawQuestion: string) => {
     const cleaned = rawQuestion.trim();
     if (!cleaned || asking) return;
@@ -114,7 +142,8 @@ function AskRagInner() {
     const reqPayload = {
       question: cleaned,
       top_k: Number(topK),
-      tag: tag === "__all__" ? null : tag,
+      tag: scopedNote ? null : tag === "__all__" ? null : tag,
+      note_ids: scopedNote ? [scopedNote.id] : null,
       save_history: true,
     };
 
@@ -293,8 +322,12 @@ function AskRagInner() {
                           Retry Question
                         </Button>
                         {streamError.code === "local_private_unavailable" && (
-                          <Button size="xs" variant="outline" asChild>
-                            <Link href="/settings">Open Privacy &amp; LLM Settings</Link>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => openSettingsModal()}
+                          >
+                            Open Privacy &amp; LLM Settings
                           </Button>
                         )}
                       </div>
@@ -383,6 +416,26 @@ function AskRagInner() {
           <div className="mx-auto max-w-3xl space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
+                {scopedNote && (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-primary/35 bg-primary-soft px-2 py-1 text-xs font-medium text-primary">
+                    <FileText className="h-3 w-3 shrink-0" />
+                    <span className="max-w-[200px] truncate">
+                      Scoped to: {scopedNote.title}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScopedNote(null);
+                        router.replace("/ask");
+                      }}
+                      title="Clear note scope (search whole vault)"
+                      className="rounded p-0.5 hover:bg-primary/15"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                )}
+
                 <Select value={topK} onValueChange={setTopK}>
                   <SelectTrigger className="h-7.5 w-28 bg-background text-xs">
                     <SelectValue />
@@ -394,19 +447,21 @@ function AskRagInner() {
                   </SelectContent>
                 </Select>
 
-                <Select value={tag} onValueChange={setTag}>
-                  <SelectTrigger className="h-7.5 w-36 bg-background text-xs">
-                    <SelectValue placeholder="All tags" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__all__">All vault tags</SelectItem>
-                    {tags.map((t) => (
-                      <SelectItem key={t.tag} value={t.tag}>
-                        #{t.tag} ({t.count})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {!scopedNote && (
+                  <Select value={tag} onValueChange={setTag}>
+                    <SelectTrigger className="h-7.5 w-36 bg-background text-xs">
+                      <SelectValue placeholder="All tags" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all__">All vault tags</SelectItem>
+                      {tags.map((t) => (
+                        <SelectItem key={t.tag} value={t.tag}>
+                          #{t.tag} ({t.count})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -494,7 +549,7 @@ function AskRagInner() {
                 {citations.map((cite) => {
                   const isSelected = selectedCitationIdx === cite.index;
                   const pct = Math.max(0, Math.min(100, Math.round(cite.score * 100)));
-                  const noteHref = `/notes?note=${encodeURIComponent(cite.note_id)}&chunk=${cite.chunk_index}`;
+                  const noteHref = `/?note=${encodeURIComponent(cite.note_id)}&chunk=${cite.chunk_index}`;
                   return (
                     <div
                       key={cite.chunk_id}

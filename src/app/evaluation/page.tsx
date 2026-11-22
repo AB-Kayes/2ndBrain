@@ -27,6 +27,7 @@ import {
   Square,
   Star,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProviderBadge } from "@/components/secondbrain/badges";
@@ -96,7 +97,8 @@ export default function EvaluationLabPage() {
   const [trials, setTrials] = useState<EvalTimingTrial[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // New question form
+  // Compact inline benchmark question form inside Retrieval tab
+  const [showAddForm, setShowAddForm] = useState(false);
   const [newQText, setNewQText] = useState("");
   const [newQCategory, setNewQCategory] = useState<EvalCategory>("conceptual");
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
@@ -186,6 +188,7 @@ export default function EvaluationLabPage() {
       toast.success("Added evaluation benchmark question.");
       setNewQText("");
       setSelectedNoteIds([]);
+      setShowAddForm(false);
       await loadAll();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create question");
@@ -369,9 +372,9 @@ export default function EvaluationLabPage() {
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
-        eyebrow="Section 5 Controlled Evaluation Protocol"
+        eyebrow="Section 5 Evaluation Protocol"
         title="Evaluation Lab"
-        description="Pre-locked 15–20 query ground truth, deduplicated Semantic vs. FTS5 retrieval metrics, human-authoritative claim verification, stratified connection ratings, and randomized paired time-saved trials."
+        description="Benchmark Semantic vs. FTS5 retrieval (Hit@5/10, Recall, MRR), audit atomic claim groundedness, rate stratified connections, and time paired manual vs. AI lookups."
         icon={FlaskConical}
         actions={
           <Button
@@ -442,152 +445,265 @@ export default function EvaluationLabPage() {
           </div>
         )}
 
-        {/* 5 Methodological Tabs */}
-        <Tabs defaultValue="dataset" className="w-full">
+        {/* 4 Streamlined Section 5 Tabs */}
+        <Tabs defaultValue="retrieval" className="w-full">
           <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
-            <TabsTrigger value="dataset" className="text-xs">
-              1. Pre-Locked Queries ({questions.length})
-            </TabsTrigger>
             <TabsTrigger value="retrieval" className="text-xs">
-              2. Retrieval Metrics
+              1. Retrieval &amp; Queries ({questions.length})
             </TabsTrigger>
             <TabsTrigger value="groundedness" className="text-xs">
-              3. Claim Groundedness ({reviews.length})
+              2. Groundedness ({reviews.length})
             </TabsTrigger>
             <TabsTrigger value="connections" className="text-xs">
-              4. Stratified Connections
+              3. Connections
             </TabsTrigger>
             <TabsTrigger value="timing" className="text-xs">
-              5. Paired Time-Saved ({trials.length})
+              4. Time Saved ({trials.length})
             </TabsTrigger>
           </TabsList>
 
-          {/* TAB 1: Pre-Locked Benchmark Dataset */}
-          <TabsContent value="dataset" className="mt-4 space-y-5">
-            <form
-              onSubmit={handleCreateQuestion}
-              className="space-y-4 rounded-lg border border-border bg-card p-4"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold">Add Benchmark Question</h3>
-                <span className="font-mono text-[11px] text-muted-foreground">
-                  Auto-balances manual_first / ai_first order
-                </span>
-              </div>
-
-              <div className="grid gap-3 md:grid-cols-3">
-                <div className="md:col-span-2">
-                  <Label htmlFor="eval-q" className="text-xs">
-                    Question
-                  </Label>
-                  <Input
-                    id="eval-q"
-                    required
-                    value={newQText}
-                    onChange={(e) => setNewQText(e.target.value)}
-                    placeholder="e.g. How do versioned hashes keep ChromaDB search consistent during edits?"
-                    className="mt-1 h-8.5 text-xs"
-                  />
+          {/* TAB 1: Retrieval Metrics + Inline Pre-Locked Benchmark Dataset */}
+          <TabsContent value="retrieval" className="mt-4 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface/50 p-4">
+              <div className="text-xs">
+                <div className="font-semibold text-foreground">
+                  Semantic vs. FTS5 Retrieval Benchmark
                 </div>
-                <div>
-                  <Label className="text-xs">Category</Label>
-                  <Select
-                    value={newQCategory}
-                    onValueChange={(v) => setNewQCategory(v as EvalCategory)}
-                  >
-                    <SelectTrigger className="mt-1 h-8.5 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="conceptual">Conceptual</SelectItem>
-                      <SelectItem value="paraphrase">Paraphrase / Synonym</SelectItem>
-                      <SelectItem value="factual">Factual Lookup</SelectItem>
-                      <SelectItem value="multi_note">Multi-Note Synthesis</SelectItem>
-                      <SelectItem value="out_of_vault">Out-of-Vault (Expect Refusal)</SelectItem>
-                    </SelectContent>
-                  </Select>
+                <div className="text-muted-foreground">
+                  Evaluates locked in-vault questions on Hit@5, Hit@10, Recall@5, Recall@10, and
+                  MRR.
                 </div>
               </div>
-
-              {newQCategory !== "out_of_vault" && (
-                <div>
-                  <Label className="text-xs">
-                    Expected Ground-Truth Source Notes ({selectedNoteIds.length} selected)
-                  </Label>
-                  <div className="themed-scroll mt-1.5 max-h-36 space-y-1 overflow-y-auto rounded-md border border-border bg-surface/50 p-2">
-                    {notes.length === 0 ? (
-                      <div className="p-2 text-xs text-muted-foreground">
-                        Import notes in Vault &amp; Notes first to select ground-truth targets.
-                      </div>
-                    ) : (
-                      notes.map((n) => {
-                        const checked = selectedNoteIds.includes(n.id);
-                        return (
-                          <label
-                            key={n.id}
-                            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-accent"
-                          >
-                            <Checkbox
-                              checked={checked}
-                              onCheckedChange={(c) => {
-                                setSelectedNoteIds((prev) =>
-                                  c ? [...prev, n.id] : prev.filter((id) => id !== n.id)
-                                );
-                              }}
-                            />
-                            <span className="truncate font-medium">{n.title}</span>
-                            <span className="ml-auto truncate font-mono text-[10.5px] text-muted-foreground">
-                              {n.relative_path}
-                            </span>
-                          </label>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <Checkbox
-                    checked={lockOnCreate}
-                    onCheckedChange={(c) => setLockOnCreate(Boolean(c))}
-                  />
-                  Lock ground truth immediately (pre-register)
-                </label>
-                <Button type="submit" size="sm" disabled={creatingQ}>
-                  {creatingQ ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowAddForm((v) => !v)}
+                >
+                  {showAddForm ? (
+                    <>
+                      <X className="h-3.5 w-3.5" />
+                      Close Form
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Question
+                    </>
+                  )}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={questions.length === 0 || questions.every((q) => q.is_locked)}
+                  onClick={() => void handleLockAll()}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Lock All
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={runningRetrieval}
+                  onClick={() => void handleRunRetrieval()}
+                >
+                  {runningRetrieval ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Plus className="h-3.5 w-3.5" />
+                    <Play className="h-3.5 w-3.5" />
                   )}
-                  Add Question
+                  Run Benchmark
                 </Button>
               </div>
-            </form>
+            </div>
 
-            <div className="space-y-2.5">
-              <SectionLabel
-                action={
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={questions.every((q) => q.is_locked)}
-                    onClick={() => void handleLockAll()}
-                  >
-                    <Lock className="h-3 w-3" />
-                    Lock All Ready
-                  </Button>
-                }
+            {/* Collapsible Compact Add-Question Form */}
+            {showAddForm && (
+              <form
+                onSubmit={handleCreateQuestion}
+                className="space-y-3 rounded-lg border border-primary/35 bg-card p-4"
               >
-                Benchmark Question Set ({questions.length})
-              </SectionLabel>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold">Register Pre-Locked Benchmark Question</h3>
+                  <span className="font-mono text-[10.5px] text-muted-foreground">
+                    Auto-balances manual_first / ai_first order
+                  </span>
+                </div>
 
+                <div className="grid gap-3 md:grid-cols-3">
+                  <div className="md:col-span-2">
+                    <Label htmlFor="eval-q" className="text-xs">
+                      Question
+                    </Label>
+                    <Input
+                      id="eval-q"
+                      required
+                      value={newQText}
+                      onChange={(e) => setNewQText(e.target.value)}
+                      placeholder="e.g. How do versioned hashes keep ChromaDB search consistent during edits?"
+                      className="mt-1 h-8 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Category</Label>
+                    <Select
+                      value={newQCategory}
+                      onValueChange={(v) => setNewQCategory(v as EvalCategory)}
+                    >
+                      <SelectTrigger className="mt-1 h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="conceptual">Conceptual</SelectItem>
+                        <SelectItem value="paraphrase">Paraphrase / Synonym</SelectItem>
+                        <SelectItem value="factual">Factual Lookup</SelectItem>
+                        <SelectItem value="multi_note">Multi-Note Synthesis</SelectItem>
+                        <SelectItem value="out_of_vault">Out-of-Vault (Expect Refusal)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {newQCategory !== "out_of_vault" && (
+                  <div>
+                    <Label className="text-xs">
+                      Expected Ground-Truth Source Notes ({selectedNoteIds.length} selected)
+                    </Label>
+                    <div className="themed-scroll mt-1 max-h-32 space-y-1 overflow-y-auto rounded-md border border-border bg-surface/50 p-2">
+                      {notes.length === 0 ? (
+                        <div className="p-2 text-xs text-muted-foreground">
+                          Import notes in the Workspace first to select ground-truth targets.
+                        </div>
+                      ) : (
+                        notes.map((n) => {
+                          const checked = selectedNoteIds.includes(n.id);
+                          return (
+                            <label
+                              key={n.id}
+                              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-accent"
+                            >
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(c) => {
+                                  setSelectedNoteIds((prev) =>
+                                    c ? [...prev, n.id] : prev.filter((id) => id !== n.id)
+                                  );
+                                }}
+                              />
+                              <span className="truncate font-medium">{n.title}</span>
+                              <span className="ml-auto truncate font-mono text-[10.5px] text-muted-foreground">
+                                {n.relative_path}
+                              </span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                    <Checkbox
+                      checked={lockOnCreate}
+                      onCheckedChange={(c) => setLockOnCreate(Boolean(c))}
+                    />
+                    Lock ground truth immediately
+                  </label>
+                  <Button type="submit" size="xs" disabled={creatingQ}>
+                    {creatingQ ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    Save Question
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {/* Latest Benchmark Chart + Per-Query Ranks */}
+            {summary?.latest_retrieval_run && (
+              <>
+                <div className="rounded-lg border border-border bg-card p-5">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold">
+                      Semantic vs. Keyword Comparison (%, n ={" "}
+                      {summary.latest_retrieval_run.question_count})
+                    </span>
+                    <span className="font-mono text-muted-foreground">
+                      Avg Latency: Semantic{" "}
+                      {summary.latest_retrieval_run.metrics.semantic.avg_latency_ms} ms · Keyword{" "}
+                      {summary.latest_retrieval_run.metrics.keyword.avg_latency_ms} ms
+                    </span>
+                  </div>
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={retrievalChartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                        <XAxis dataKey="metric" tick={{ fontSize: 12 }} />
+                        <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12 }} />
+                        <Tooltip />
+                        <Legend />
+                        <Bar dataKey="Semantic" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="Keyword" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="overflow-hidden rounded-lg border border-border bg-card">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Evaluated Question</TableHead>
+                        <TableHead>Sem Rank</TableHead>
+                        <TableHead>KW Rank</TableHead>
+                        <TableHead>Sem Recall@10</TableHead>
+                        <TableHead>KW Recall@10</TableHead>
+                        <TableHead className="text-right">Sem / KW ms</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {summary.latest_retrieval_run.details.map((d) => (
+                        <TableRow key={d.question_id}>
+                          <TableCell className="max-w-sm whitespace-normal text-xs font-medium">
+                            {d.question}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-primary">
+                            {d.semantic.first_relevant_rank
+                              ? `#${d.semantic.first_relevant_rank}`
+                              : "Miss"}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-muted-foreground">
+                            {d.keyword.first_relevant_rank
+                              ? `#${d.keyword.first_relevant_rank}`
+                              : "Miss"}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {pct(d.semantic.recall_at_10)}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {pct(d.keyword.recall_at_10)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs text-muted-foreground">
+                            {d.semantic.latency_ms.toFixed(1)} / {d.keyword.latency_ms.toFixed(1)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
+            )}
+
+            {/* Registered Pre-Locked Questions Table */}
+            <div className="space-y-2.5">
+              <SectionLabel>Benchmark Question Set ({questions.length})</SectionLabel>
               {questions.length === 0 ? (
                 <EmptyState
                   icon={FlaskConical}
                   title="No benchmark questions registered yet"
-                  description="Add 15–20 diverse questions covering conceptual, paraphrase, factual, multi-note, and out-of-vault queries, then lock ground truth before running benchmarks."
+                  description="Click 'Add Question' above to register 15–20 diverse queries covering conceptual, paraphrase, factual, multi-note, and out-of-vault cases, then lock ground truth."
                 />
               ) : (
                 <div className="overflow-hidden rounded-lg border border-border bg-card">
@@ -597,7 +713,7 @@ export default function EvaluationLabPage() {
                         <TableHead>Question</TableHead>
                         <TableHead>Category</TableHead>
                         <TableHead>Ground Truth</TableHead>
-                        <TableHead>Timing Order</TableHead>
+                        <TableHead>Order</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
@@ -670,106 +786,7 @@ export default function EvaluationLabPage() {
             </div>
           </TabsContent>
 
-          {/* TAB 2: Retrieval Effectiveness (Semantic vs Keyword + Recharts) */}
-          <TabsContent value="retrieval" className="mt-4 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface/50 p-4">
-              <div className="text-xs">
-                <div className="font-semibold text-foreground">
-                  Deduplicated Note-Level Semantic vs. Keyword Benchmark
-                </div>
-                <div className="text-muted-foreground">
-                  Evaluates all locked in-vault questions across ChromaDB semantic embeddings and
-                  SQLite FTS5 BM25 on Hit@5, Hit@10, Recall@5, Recall@10, and MRR.
-                </div>
-              </div>
-              <Button size="sm" disabled={runningRetrieval} onClick={() => void handleRunRetrieval()}>
-                {runningRetrieval ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Play className="h-3.5 w-3.5" />
-                )}
-                Run Locked Benchmark
-              </Button>
-            </div>
-
-            {!summary?.latest_retrieval_run ? (
-              <EmptyState
-                icon={FlaskConical}
-                title="No retrieval benchmark runs yet"
-                description="Lock at least one in-vault question with expected ground-truth notes, then click 'Run Locked Benchmark'."
-              />
-            ) : (
-              <>
-                <div className="rounded-lg border border-border bg-card p-5">
-                  <div className="mb-4 flex items-center justify-between text-xs">
-                    <span className="font-semibold">
-                      Semantic vs. Keyword Comparison (%, n ={" "}
-                      {summary.latest_retrieval_run.question_count})
-                    </span>
-                    <span className="font-mono text-muted-foreground">
-                      Avg Latency: Semantic{" "}
-                      {summary.latest_retrieval_run.metrics.semantic.avg_latency_ms} ms · Keyword{" "}
-                      {summary.latest_retrieval_run.metrics.keyword.avg_latency_ms} ms
-                    </span>
-                  </div>
-                  <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={retrievalChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                        <XAxis dataKey="metric" tick={{ fontSize: 12 }} />
-                        <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12 }} />
-                        <Tooltip />
-                        <Legend />
-                        <Bar dataKey="Semantic" fill="#4f46e5" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="Keyword" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-                <div className="overflow-hidden rounded-lg border border-border bg-card">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Question</TableHead>
-                        <TableHead>Sem Rank</TableHead>
-                        <TableHead>KW Rank</TableHead>
-                        <TableHead>Sem Recall@10</TableHead>
-                        <TableHead>KW Recall@10</TableHead>
-                        <TableHead className="text-right">Sem / KW ms</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {summary.latest_retrieval_run.details.map((d) => (
-                        <TableRow key={d.question_id}>
-                          <TableCell className="max-w-sm whitespace-normal text-xs font-medium">
-                            {d.question}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs text-primary">
-                            {d.semantic.first_relevant_rank ? `#${d.semantic.first_relevant_rank}` : "Miss"}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs text-muted-foreground">
-                            {d.keyword.first_relevant_rank ? `#${d.keyword.first_relevant_rank}` : "Miss"}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs">
-                            {pct(d.semantic.recall_at_10)}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs">
-                            {pct(d.keyword.recall_at_10)}
-                          </TableCell>
-                          <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                            {d.semantic.latency_ms.toFixed(1)} / {d.keyword.latency_ms.toFixed(1)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </>
-            )}
-          </TabsContent>
-
-          {/* TAB 3: Human-Authoritative Claim Verification & Groundedness */}
+          {/* TAB 2: Human-Authoritative Claim Verification & Groundedness */}
           <TabsContent value="groundedness" className="mt-4 space-y-5">
             <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface/50 p-4 sm:flex-row sm:items-end">
               <div className="flex-1">
@@ -893,7 +910,7 @@ export default function EvaluationLabPage() {
                                 {rev.citations.map((c) => (
                                   <Link
                                     key={c.chunk_id}
-                                    href={`/notes?note=${encodeURIComponent(c.note_id)}&chunk=${c.chunk_index}`}
+                                    href={`/?note=${encodeURIComponent(c.note_id)}&chunk=${c.chunk_index}`}
                                     className="rounded border border-border bg-surface px-2 py-0.5 font-mono text-[10.5px] text-primary hover:underline"
                                   >
                                     [{c.index}] {c.title}
@@ -923,11 +940,11 @@ export default function EvaluationLabPage() {
             )}
           </TabsContent>
 
-          {/* TAB 4: Stratified Connection Relevance Queue */}
+          {/* TAB 3: Stratified Connection Relevance Queue */}
           <TabsContent value="connections" className="mt-4 space-y-5">
             {summary && (
               <div className="rounded-lg border border-border bg-card p-5">
-                <div className="mb-3 flex items-center justify-between text-xs">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold">
                     Mean Connection Rating (1–5) by Similarity Stratum
                   </span>
@@ -943,7 +960,12 @@ export default function EvaluationLabPage() {
                       <XAxis dataKey="stratum" tick={{ fontSize: 12 }} />
                       <YAxis domain={[0, 5]} tick={{ fontSize: 12 }} />
                       <Tooltip />
-                      <Bar dataKey="MeanRating" name="Mean Rating (1-5)" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+                      <Bar
+                        dataKey="MeanRating"
+                        name="Mean Rating (1-5)"
+                        fill="#4f46e5"
+                        radius={[4, 4, 0, 0]}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -954,10 +976,10 @@ export default function EvaluationLabPage() {
               <EmptyState
                 icon={GitBranch}
                 title="No discovered connections to rate yet"
-                description="Visit the Connections page to compute semantic pairs across your notes, then rate samples from high, medium, and borderline strata here."
+                description="Visit Discover → Connections to compute semantic pairs across your notes, then rate samples from high, medium, and borderline strata here."
                 action={
                   <Button size="sm" variant="outline" asChild>
-                    <Link href="/connections">Open Connections</Link>
+                    <Link href="/discover?tab=connections">Open Discover</Link>
                   </Button>
                 }
               />
@@ -1002,7 +1024,7 @@ export default function EvaluationLabPage() {
             )}
           </TabsContent>
 
-          {/* TAB 5: Randomized Paired Time-Saved Study */}
+          {/* TAB 4: Randomized Paired Time-Saved Study */}
           <TabsContent value="timing" className="mt-4 space-y-5">
             <div className="space-y-4 rounded-lg border border-border bg-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1145,7 +1167,7 @@ export default function EvaluationLabPage() {
 
             {trials.length > 0 && (
               <div className="rounded-lg border border-border bg-card p-5">
-                <div className="mb-3 flex items-center justify-between text-xs">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold">Manual vs. AI Completion Time (seconds)</span>
                   <span className="font-mono text-muted-foreground">
                     Mean Manual {summary?.timing.mean_manual_seconds}s vs AI{" "}

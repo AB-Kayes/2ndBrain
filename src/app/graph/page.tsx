@@ -189,10 +189,10 @@ export default function GraphPage() {
               <EmptyState
                 icon={Network}
                 title="Knowledge graph is empty"
-                description="Import notes in Vault & Notes to visualize both explicit [[wikilinks]] and AI-discovered semantic connections."
+                description="Import notes in the Workspace to visualize both explicit [[wikilinks]] and AI-discovered semantic connections."
                 action={
                   <Button size="sm" asChild>
-                    <Link href="/notes">Go to Vault &amp; Notes</Link>
+                    <Link href="/">Go to Workspace</Link>
                   </Button>
                 }
               />
@@ -263,8 +263,8 @@ export default function GraphPage() {
                   )}
                 </div>
                 <Button size="sm" className="mt-3 w-full" asChild>
-                  <Link href={`/notes?note=${encodeURIComponent(selectedNode.id)}`}>
-                    Open in Vault
+                  <Link href={`/?note=${encodeURIComponent(selectedNode.id)}`}>
+                    Open in Workspace
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 </Button>

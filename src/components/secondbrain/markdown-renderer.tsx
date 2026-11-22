@@ -217,7 +217,7 @@ export function PlatformMarkdown({
           nodes.push(
             <Link
               key={key}
-              href={`/notes?note=${encodeURIComponent(resolvedId)}`}
+              href={`/?note=${encodeURIComponent(resolvedId)}`}
               className="inline-flex items-center rounded bg-primary-soft px-1.5 py-0.5 text-[0.9em] font-medium text-primary underline-offset-2 hover:underline"
             >
               {displayLabel}

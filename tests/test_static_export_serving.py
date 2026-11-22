@@ -15,16 +15,21 @@ AUTH_HEADERS = {
 
 EXPECTED_STATIC_ROUTES = [
     "/",
-    "/notes",
-    "/notes/",
-    "/notes?note=abc-123&chunk=2",
-    "/search",
-    "/search?q=sqlite+wal",
+    "/?note=abc-123&chunk=2",
     "/ask",
-    "/connections",
-    "/insights",
+    "/ask/",
+    "/ask?note=abc-123",
+    "/discover",
+    "/discover?tab=insights",
     "/graph",
     "/evaluation",
+]
+
+DELETED_LEGACY_ROUTES = [
+    "/notes",
+    "/search",
+    "/connections",
+    "/insights",
     "/settings",
 ]
 
@@ -57,14 +62,10 @@ def _ensure_export_dir(tmp_path: Path) -> Path:
     (mock_out / "index.html").write_text("<!doctype html><html><body>Home</body></html>")
     (mock_out / "404.html").write_text("<!doctype html><html><body>Custom 404</body></html>")
     pages = (
-        "notes",
-        "search",
         "ask",
-        "connections",
-        "insights",
+        "discover",
         "graph",
         "evaluation",
-        "settings",
     )
     for page in pages:
         pdir = mock_out / page
@@ -93,8 +94,13 @@ def test_static_export_route_matrix_api_precedence_and_traversal_guards(tmp_path
             assert "text/html" in resp.headers.get("content-type", "")
 
         # 2. Next.js App Router client RSC payload (.txt) serves cleanly
-        rsc_resp = client.get("/notes/index.txt")
+        rsc_resp = client.get("/ask/index.txt")
         assert rsc_resp.status_code == 200
+
+        # 2b. Consolidated/removed legacy routes return HTTP 404 (custom 404.html)
+        for legacy in DELETED_LEGACY_ROUTES:
+            legacy_resp = client.get(legacy)
+            assert legacy_resp.status_code == 404, f"Legacy route still exists: {legacy}"
 
         # 3. Real built /_next/static/* asset serves 200; missing /_next asset returns 404
         chunk_files = list((export_dir / "_next" / "static").rglob("*.js"))
@@ -132,7 +138,7 @@ def test_static_export_route_matrix_api_precedence_and_traversal_guards(tmp_path
         traversal_probes = [
             "/%2e%2e/.env",
             "/%2e%2e/pyproject.toml",
-            "/notes/%2e%2e/%2e%2e/.env",
+            "/ask/%2e%2e/%2e%2e/.env",
             "/..%5c.env",
         ]
         for probe in traversal_probes:
