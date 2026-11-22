@@ -15,6 +15,7 @@ interface PageHeaderProps {
   icon?: LucideIcon;
   meta?: ReactNode;
   alignActions?: "start" | "center" | "end";
+  bordered?: boolean;
 }
 
 export function PageHeader({
@@ -27,6 +28,7 @@ export function PageHeader({
   icon: Icon,
   meta,
   alignActions = "end",
+  bordered = true,
 }: PageHeaderProps) {
   const alignClass =
     alignActions === "start"
@@ -38,46 +40,51 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        "flex flex-col gap-4 px-4 pt-4 pb-4 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] md:px-8 md:pt-5 md:pb-5",
+        "flex flex-col gap-3 px-5 py-5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] md:px-7",
+        bordered && "border-b border-border/80 bg-surface/40",
         alignClass
       )}
     >
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-1.5">
         {backHref && (
           <Link
             href={backHref}
-            className="mb-1 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="mb-0.5 inline-flex w-fit items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {backLabel || "Back"}
           </Link>
         )}
-        <div className="flex min-w-0 items-start gap-4">
-          {Icon && (
-            <div className="hidden h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-sm sm:grid">
-              <Icon className="h-5 w-5" />
-            </div>
-          )}
-          <div className="min-w-0">
-            {eyebrow && (
-              <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                {eyebrow}
-              </div>
-            )}
-            <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:truncate">
-              {title}
-            </h1>
-            {description && (
-              <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
-            )}
+
+        {eyebrow && (
+          <div className="flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-primary">
+            {Icon && <Icon className="h-3.5 w-3.5" />}
+            <span>{eyebrow}</span>
           </div>
+        )}
+
+        <div className="flex min-w-0 items-center gap-2.5">
+          {!eyebrow && Icon && (
+            <Icon className="h-5 w-5 shrink-0 text-primary" />
+          )}
+          <h1 className="text-xl font-semibold leading-tight tracking-tight sm:truncate md:text-2xl">
+            {title}
+          </h1>
         </div>
+
+        {description && (
+          <p className="max-w-2xl text-[13.5px] leading-relaxed text-muted-foreground">
+            {description}
+          </p>
+        )}
       </div>
 
-      <div className="flex flex-col items-start gap-2 sm:shrink-0 sm:items-end">
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-        {meta && <div className="text-[11px] text-muted-foreground">{meta}</div>}
-      </div>
+      {(actions || meta) && (
+        <div className="flex flex-col items-start gap-1.5 sm:shrink-0 sm:items-end">
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {meta && <div className="font-mono text-[11px] text-muted-foreground">{meta}</div>}
+        </div>
+      )}
     </div>
   );
 }
@@ -91,7 +98,9 @@ export function SectionLabel({
 }) {
   return (
     <div className="mb-3 flex items-center justify-between">
-      <h2 className="text-sm font-semibold tracking-tight text-foreground">{children}</h2>
+      <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        {children}
+      </h2>
       {action}
     </div>
   );
@@ -106,15 +115,15 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon: Icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-surface-inset px-6 py-14 text-center">
-      <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-ink text-ink-foreground">
+    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface/60 px-6 py-12 text-center">
+      <div className="mb-3 grid h-10 w-10 place-items-center rounded-md border border-border bg-background text-muted-foreground">
         <Icon className="h-5 w-5" />
       </div>
-      <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
+      <h3 className="text-sm font-semibold tracking-tight text-foreground">{title}</h3>
       {description && (
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
+        <p className="mt-1 max-w-sm text-[13px] text-muted-foreground">{description}</p>
       )}
-      {action && <div className="mt-5">{action}</div>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }

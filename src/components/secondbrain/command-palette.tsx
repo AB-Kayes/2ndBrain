@@ -33,7 +33,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 const SHORTCUTS = [
   { keys: ["⌘", "K"], label: "Open quick switcher", group: "General" },
@@ -84,7 +84,15 @@ interface PaletteCommand {
   action?: () => void;
 }
 
-export function CommandPalette() {
+interface CommandPaletteProps {
+  triggerVariant?: "sidebar" | "icon" | "hidden";
+  className?: string;
+}
+
+export function CommandPalette({
+  triggerVariant = "sidebar",
+  className,
+}: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const router = useRouter();
@@ -103,7 +111,7 @@ export function CommandPalette() {
       { id: "settings", label: "Settings", group: "System", icon: Settings, href: "/settings", keywords: "llm groq gemini ollama privacy", hint: "G ," },
       {
         id: "theme",
-        label: resolvedTheme === "dark" ? "Switch to Warm Ivory (Light)" : "Switch to Violet Noir (Dark)",
+        label: resolvedTheme === "dark" ? "Switch to Paper Light theme" : "Switch to Obsidian Dark theme",
         group: "Actions",
         icon: SunMoon,
         action: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
@@ -132,6 +140,9 @@ export function CommandPalette() {
   useEffect(() => {
     let awaitingGo = false;
     let goTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const handleCustomOpen = () => setOpen(true);
+    const handleCustomShortcuts = () => setShortcutsOpen(true);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
@@ -168,8 +179,12 @@ export function CommandPalette() {
     };
 
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("secondbrain:open-palette", handleCustomOpen);
+    window.addEventListener("secondbrain:open-shortcuts", handleCustomShortcuts);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("secondbrain:open-palette", handleCustomOpen);
+      window.removeEventListener("secondbrain:open-shortcuts", handleCustomShortcuts);
       if (goTimer) clearTimeout(goTimer);
     };
   }, [router]);
@@ -182,32 +197,40 @@ export function CommandPalette() {
 
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => setOpen(true)}
-        className="hidden h-9 items-center gap-2 rounded-full pl-3 pr-2 text-muted-foreground md:flex"
-        aria-label="Open quick switcher"
-      >
-        <Search className="h-3.5 w-3.5" />
-        <span className="text-[12.5px]">Quick jump</span>
-        <kbd className="ml-1 rounded border border-border bg-surface-inset px-1.5 py-0.5 font-sans text-[10.5px] font-semibold text-muted-foreground">
-          ⌘K
-        </kbd>
-      </Button>
+      {triggerVariant === "sidebar" && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Open quick switcher"
+          className={cn(
+            "flex h-8 w-full items-center gap-2 rounded-md border border-sidebar-border bg-background/80 px-2.5 text-[12.5px] text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground",
+            className
+          )}
+        >
+          <Search className="h-3.5 w-3.5 shrink-0" />
+          <span className="flex-1 truncate text-left">Quick switcher…</span>
+          <kbd className="rounded border border-border bg-surface-inset px-1 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+            ⌘K
+          </kbd>
+        </button>
+      )}
 
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-9 w-9 md:hidden"
-        onClick={() => setOpen(true)}
-        aria-label="Open quick switcher"
-      >
-        <Search className="h-4 w-4" />
-      </Button>
+      {triggerVariant === "icon" && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Open quick switcher"
+          className={cn(
+            "grid h-8 w-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground",
+            className
+          )}
+        >
+          <Search className="h-4 w-4" />
+        </button>
+      )}
 
       <CommandDialog open={open} onOpenChange={setOpen}>
-        <CommandInput placeholder="Jump to page, note, or action…" />
+        <CommandInput placeholder="Jump to workspace view, note, or command…" />
         <CommandList className="themed-scroll">
           <CommandEmpty>No matches found.</CommandEmpty>
           {grouped.map((g, idx) => (
@@ -241,17 +264,20 @@ export function CommandPalette() {
           <DialogHeader>
             <DialogTitle>Keyboard shortcuts</DialogTitle>
             <DialogDescription>
-              Press <kbd className="rounded border border-border bg-surface-inset px-1.5 py-0.5 font-sans text-[11px] font-semibold">G</kbd>{" "}
-              then a key to jump between workspace sections.
+              Press{" "}
+              <kbd className="rounded border border-border bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+                G
+              </kbd>{" "}
+              then a key to jump anywhere in your vault.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             {["General", "Navigation"].map((groupName) => (
               <div key={groupName}>
-                <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                   {groupName}
                 </div>
-                <ul className="divide-y divide-border rounded-xl border border-border">
+                <ul className="divide-y divide-border rounded-lg border border-border">
                   {SHORTCUTS.filter((s) => s.group === groupName).map((s) => (
                     <li
                       key={s.label}
@@ -262,7 +288,7 @@ export function CommandPalette() {
                         {s.keys.map((k, kIdx) => (
                           <kbd
                             key={kIdx}
-                            className="min-w-[24px] rounded border border-border bg-surface-inset px-1.5 py-0.5 text-center font-sans text-[10.5px] font-semibold text-muted-foreground"
+                            className="min-w-[24px] rounded border border-border bg-surface-inset px-1.5 py-0.5 text-center font-mono text-[10.5px] font-semibold text-muted-foreground"
                           >
                             {k}
                           </kbd>

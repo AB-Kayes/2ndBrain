@@ -7,6 +7,25 @@ export interface HealthPayload {
   version: string;
 }
 
+export interface SystemStatsPayload {
+  total_notes: number;
+  indexed_notes: number;
+  pending_notes: number;
+  failed_notes: number;
+  conflict_notes: number;
+  total_chunks: number;
+  total_words: number;
+  total_tags: number;
+  total_wikilinks: number;
+  vector_chunk_count: number;
+  vector_centroid_count: number;
+  embedding_model: string;
+  embedding_dimensions: number;
+  privacy_mode: "cloud_allowed" | "local_only";
+  backend_port: number;
+  obsidian_roots_configured: boolean;
+}
+
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export async function apiRequest<T>(
@@ -51,4 +70,8 @@ export async function apiRequest<T>(
 
 export function getBackendHealth(): Promise<HealthPayload> {
   return apiRequest<HealthPayload>("/health");
+}
+
+export function getSystemStats(): Promise<SystemStatsPayload> {
+  return apiRequest<SystemStatsPayload>("/api/v1/stats");
 }
