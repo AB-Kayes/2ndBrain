@@ -123,3 +123,71 @@ class ReconcileReport:
     completed_deletes: int = 0
     purged_orphan_chunks: int = 0
     purged_orphan_centroids: int = 0
+
+
+@dataclass
+class LLMMessage:
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+@dataclass
+class LLMRequest:
+    messages: list[LLMMessage]
+    model: str | None = None
+    temperature: float | None = 0.2
+    max_tokens: int | None = 1500
+    json_mode: bool = False
+    reasoning_effort: str | None = None
+
+
+@dataclass
+class LLMResponse:
+    content: str
+    provider_used: str
+    model_used: str
+    is_local_only: bool
+    input_tokens: int = 0
+    output_tokens: int = 0
+    latency_ms: float = 0.0
+
+
+@dataclass
+class StreamChunk:
+    delta: str
+    is_final: bool = False
+    provider_used: str = ""
+    model_used: str = ""
+    is_local_only: bool = False
+
+
+@dataclass
+class CitationItem:
+    index: int
+    note_id: str
+    title: str
+    relative_path: str
+    chunk_id: str
+    chunk_index: int
+    heading_path: str
+    page_number: int | None
+    score: float
+    snippet: str
+
+
+@dataclass
+class RAGAnswer:
+    question_id: str | None
+    question: str
+    answer: str
+    grounded: bool
+    refused: bool
+    refusal_reason: str | None
+    citations: list[CitationItem]
+    cited_indices: list[int]
+    provider_used: str
+    model_used: str
+    is_local_only: bool
+    latency_ms: float
+    retrieval_latency_ms: float
+    created_at: str

@@ -83,6 +83,25 @@ CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
     tags,
     tokenize='porter unicode61'
 );
+
+CREATE TABLE IF NOT EXISTS qa_history (
+    id TEXT PRIMARY KEY,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    citations_json TEXT NOT NULL DEFAULT '[]',
+    cited_indices_json TEXT NOT NULL DEFAULT '[]',
+    grounded INTEGER NOT NULL DEFAULT 1,
+    refused INTEGER NOT NULL DEFAULT 0,
+    refusal_reason TEXT,
+    provider_used TEXT NOT NULL,
+    model_used TEXT NOT NULL,
+    is_local_only INTEGER NOT NULL DEFAULT 0,
+    latency_ms REAL NOT NULL DEFAULT 0.0,
+    retrieval_latency_ms REAL NOT NULL DEFAULT 0.0,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qa_history_created ON qa_history(created_at DESC);
 """
 
 

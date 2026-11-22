@@ -5,10 +5,14 @@ from fastapi.responses import JSONResponse
 
 from domain.errors import (
     EmbedProviderError,
+    InvalidAPIKeyError,
     InvalidPreviewTokenError,
+    LLMProviderError,
     LocalPrivateModeError,
+    NonRetryableLLMError,
     NoteNotFoundError,
     PathSecurityError,
+    StreamInterruptedError,
     SyncConflictError,
     ValidationError,
     VectorStoreError,
@@ -38,8 +42,28 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def _handle_sync_conflict(_request: Request, exc: SyncConflictError) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": exc.message})
 
+    @app.exception_handler(InvalidAPIKeyError)
+    async def _handle_invalid_key(_request: Request, exc: InvalidAPIKeyError) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": exc.message})
+
+    @app.exception_handler(NonRetryableLLMError)
+    async def _handle_non_retryable_llm(
+        _request: Request, exc: NonRetryableLLMError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": exc.message})
+
     @app.exception_handler(LocalPrivateModeError)
     async def _handle_local_private(_request: Request, exc: LocalPrivateModeError) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": exc.message})
+
+    @app.exception_handler(StreamInterruptedError)
+    async def _handle_stream_interrupted(
+        _request: Request, exc: StreamInterruptedError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": exc.message})
+
+    @app.exception_handler(LLMProviderError)
+    async def _handle_llm(_request: Request, exc: LLMProviderError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": exc.message})
 
     @app.exception_handler(EmbedProviderError)

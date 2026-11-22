@@ -13,10 +13,14 @@ from api.exception_handlers import register_exception_handlers
 from api.middleware.security import LocalhostSecurityMiddleware
 from api.routers.health import router as health_router
 from api.routers.notes import router as notes_router
+from api.routers.rag import router as rag_router
 from api.routers.search import router as search_router
+from api.routers.settings import router as settings_router
+from config.runtime_settings import load_runtime_settings
 from config.settings import Settings, get_settings
 from infra.logging_config import setup_logging
 from ports.embed_gateway import EmbedGateway
+from ports.llm_gateway import LLMGateway
 from ports.vector_store import VectorStore
 
 logger = structlog.get_logger(__name__)
@@ -27,6 +31,7 @@ def create_app(
     *,
     embedder_override: EmbedGateway | None = None,
     vector_store_override: VectorStore | None = None,
+    llm_gateway_override: LLMGateway | None = None,
     reconcile_on_startup: bool = True,
     warm_embedder: bool | None = None,
 ) -> FastAPI:
@@ -40,11 +45,13 @@ def create_app(
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         settings.vault_dir.mkdir(parents=True, exist_ok=True)
         settings.chroma_dir.mkdir(parents=True, exist_ok=True)
+        load_runtime_settings(settings)
 
         container = build_container(
             settings,
             embedder_override=embedder_override,
             vector_store_override=vector_store_override,
+            llm_gateway_override=llm_gateway_override,
         )
         await container.db.initialize()
         app_instance.state.container = container
@@ -95,6 +102,8 @@ def create_app(
     app.include_router(health_router)
     app.include_router(notes_router)
     app.include_router(search_router)
+    app.include_router(rag_router)
+    app.include_router(settings_router)
     return app
 
 

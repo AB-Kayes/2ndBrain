@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     frontend_port: int = Field(default=3000, ge=1024, le=65535)
 
     # Local storage roots (excluded from frontend watchers & git)
+    env_file_path: Path = Path(".env")
     data_dir: Path = Path("data")
     vault_dir: Path = Path("data/vault")
     chroma_dir: Path = Path("data/chroma")
@@ -29,6 +30,7 @@ class Settings(BaseSettings):
 
     # Privacy & Obsidian sync controls
     privacy_mode: Literal["cloud_allowed", "local_only"] = "cloud_allowed"
+    allow_experimental_models: bool = False
     allowed_obsidian_roots: str = ""
     max_sync_files: int = Field(default=1000, ge=1, le=20000)
     max_file_size_bytes: int = Field(default=10_485_760, ge=1024, le=104_857_600)
