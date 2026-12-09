@@ -192,11 +192,11 @@ export function IngestTabs({ onComplete, defaultTab = "upload" }: IngestTabsProp
         </TabsTrigger>
         <TabsTrigger value="obsidian" className="gap-1.5 text-xs">
           <FolderSync className="h-3.5 w-3.5" />
-          Local Obsidian Path
+          Sync Obsidian Folder
         </TabsTrigger>
         <TabsTrigger value="paste" className="gap-1.5 text-xs">
           <FileText className="h-3.5 w-3.5" />
-          Paste / New Note
+          Write / Paste Note
         </TabsTrigger>
       </TabsList>
 
@@ -205,12 +205,11 @@ export function IngestTabs({ onComplete, defaultTab = "upload" }: IngestTabsProp
         <Alert>
           <Info className="h-4 w-4" />
           <AlertTitle className="text-xs font-semibold">
-            Supported formats: .md, .txt, and text-selectable .pdf
+            Supported files: Markdown (.md), Text (.txt), and selectable PDF (.pdf)
           </AlertTitle>
           <AlertDescription className="text-xs text-muted-foreground">
-            Files are copied safely into your managed workspace (<code>data/vault/</code>).
-            PDF extraction uses <code>pypdf</code> for embedded selectable text; scanned
-            image-only PDFs without a text layer will be flagged with a non-OCR warning.
+            Your files are safely copied into your private workspace. Scanned image-only PDFs
+            without selectable text will show a quick notice.
           </AlertDescription>
         </Alert>
 
@@ -341,12 +340,11 @@ export function IngestTabs({ onComplete, defaultTab = "upload" }: IngestTabsProp
         <Alert>
           <FolderSync className="h-4 w-4" />
           <AlertTitle className="text-xs font-semibold">
-            Non-destructive 3-Hash Obsidian Sync
+            Safe Read-Only Obsidian Sync
           </AlertTitle>
           <AlertDescription className="text-xs text-muted-foreground">
-            Your original Obsidian vault is <strong>never modified</strong>. Paths must sit
-            inside <code>ALLOWED_OBSIDIAN_ROOTS</code> configured in <code>.env</code>.
-            Symlinks and Windows NTFS junctions are blocked.
+            Your original Obsidian folder is <strong>never modified</strong>. You can preview
+            new, updated, or conflicting notes before importing anything.
           </AlertDescription>
         </Alert>
 

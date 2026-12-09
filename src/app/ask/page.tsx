@@ -29,7 +29,6 @@ import { openSettingsModal } from "@/components/secondbrain/settings-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -38,11 +37,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  askRag,
   clearRagHistory,
   deleteRagHistoryItem,
   getNoteDetail,
@@ -56,6 +53,18 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+const STARTER_PROMPTS = [
+  "Summarize the main ideas across my notes",
+  "What are the key action items or next steps?",
+  "How do my notes connect to each other?",
+];
+
+const SCOPED_STARTER_PROMPTS = [
+  "Summarize this note in bullet points",
+  "What are the key takeaways or action items here?",
+  "Explain the main concepts in simple terms",
+];
+
 function AskRagInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -65,7 +74,6 @@ function AskRagInner() {
   const [question, setQuestion] = useState("");
   const [topK, setTopK] = useState("6");
   const [tag, setTag] = useState("__all__");
-  const [useStreaming, setUseStreaming] = useState(true);
   const [tags, setTags] = useState<TagCount[]>([]);
 
   const [asking, setAsking] = useState(false);
@@ -158,21 +166,6 @@ function AskRagInner() {
     };
 
     try {
-      if (!useStreaming) {
-        const res = await askRag(reqPayload);
-        setCitations(res.citations);
-        setStreamedText(res.answer);
-        setFinalAnswer(res);
-        setStreamMeta({
-          provider_used: res.provider_used,
-          model_used: res.model_used,
-          is_local_only: res.is_local_only,
-          retrieval_latency_ms: res.retrieval_latency_ms,
-        });
-        await loadMeta();
-        return;
-      }
-
       await streamRagAsk(
         reqPayload,
         {
@@ -287,12 +280,27 @@ function AskRagInner() {
         <div className="themed-scroll min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-8">
           <div className="mx-auto max-w-3xl space-y-5">
             {!activeQuestion ? (
-              <div className="pt-8">
+              <div className="space-y-6 pt-8">
                 <EmptyState
                   icon={MessageSquareText}
-                  title="Ask your Second Brain"
-                  description="Every factual sentence is grounded exclusively in your indexed notes with clickable [1] chunk citations. Out-of-vault questions are refused honestly instead of hallucinated."
+                  title={scopedNote ? `Chat about "${scopedNote.title}"` : "Chat with your notes"}
+                  description="Ask anything in plain English. Every answer is based strictly on your notes with clickable sources—if it's not in your notes, I'll tell you honestly."
                 />
+                <div className="mx-auto flex max-w-xl flex-wrap items-center justify-center gap-2">
+                  {(scopedNote ? SCOPED_STARTER_PROMPTS : STARTER_PROMPTS).map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => {
+                        setQuestion(prompt);
+                        void runAsk(prompt);
+                      }}
+                      className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs text-foreground/85 transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
               <>
@@ -312,19 +320,13 @@ function AskRagInner() {
                     <ShieldAlert className="h-4 w-4" />
                     <AlertTitle className="text-xs font-semibold">
                       {streamError.code === "stream_interrupted"
-                        ? "Stream Interrupted Mid-Response (Provider Switch Blocked)"
+                        ? "Connection Interrupted"
                         : streamError.code === "local_private_unavailable"
-                          ? "Local Private Mode — Ollama Unavailable"
-                          : "LLM Request Failed"}
+                          ? "Offline AI (Ollama) Isn't Running"
+                          : "Could Not Get an Answer"}
                     </AlertTitle>
                     <AlertDescription className="mt-1 space-y-2 text-xs">
                       <p>{streamError.detail}</p>
-                      {streamError.code === "stream_interrupted" && (
-                        <p className="text-muted-foreground">
-                          To avoid mixing two models mid-answer, fallback was halted after the
-                          first token. You can retry cleanly below.
-                        </p>
-                      )}
                       <div className="flex items-center gap-2 pt-1">
                         <Button
                           size="xs"
@@ -332,7 +334,7 @@ function AskRagInner() {
                           onClick={() => void runAsk(activeQuestion)}
                         >
                           <RotateCcw className="h-3 w-3" />
-                          Retry Question
+                          Try Again
                         </Button>
                         {streamError.code === "local_private_unavailable" && (
                           <Button
@@ -340,7 +342,7 @@ function AskRagInner() {
                             variant="outline"
                             onClick={() => openSettingsModal()}
                           >
-                            Open Privacy &amp; LLM Settings
+                            Open Settings
                           </Button>
                         )}
                       </div>
@@ -358,18 +360,19 @@ function AskRagInner() {
                           finalAnswer.refused ? (
                             <Badge variant="warning" className="gap-1">
                               <AlertTriangle className="h-3 w-3" />
-                              Refused (Low Evidence)
+                              Not found in your notes
                             </Badge>
                           ) : (
                             <Badge variant="success" className="gap-1">
                               <CheckCircle2 className="h-3 w-3" />
-                              Grounded · {finalAnswer.cited_indices.length} cited
+                              Answered from your notes · {finalAnswer.cited_indices.length}{" "}
+                              {finalAnswer.cited_indices.length === 1 ? "source" : "sources"}
                             </Badge>
                           )
                         ) : (
                           <Badge variant="info" className="gap-1">
                             <Loader2 className="h-3 w-3 animate-spin" />
-                            Streaming…
+                            Thinking…
                           </Badge>
                         )}
 
@@ -383,13 +386,10 @@ function AskRagInner() {
                       </div>
 
                       <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
-                        {streamMeta && streamMeta.retrieval_latency_ms > 0 && (
-                          <span>retrieval {streamMeta.retrieval_latency_ms.toFixed(0)} ms</span>
-                        )}
                         {finalAnswer && (
                           <span className="inline-flex items-center gap-1">
                             <Clock className="h-3 w-3" />
-                            {finalAnswer.latency_ms.toFixed(0)} ms
+                            {(finalAnswer.latency_ms / 1000).toFixed(1)}s
                           </span>
                         )}
                       </div>
@@ -410,7 +410,7 @@ function AskRagInner() {
                       ) : (
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                          Retrieving active chunks and waiting for first token…
+                          Searching your notes…
                         </div>
                       )}
                     </div>
@@ -450,23 +450,23 @@ function AskRagInner() {
                 )}
 
                 <Select value={topK} onValueChange={setTopK}>
-                  <SelectTrigger className="h-7.5 w-28 bg-background text-xs">
+                  <SelectTrigger className="h-7.5 w-36 bg-background text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="4">Top 4 chunks</SelectItem>
-                    <SelectItem value="6">Top 6 chunks</SelectItem>
-                    <SelectItem value="10">Top 10 chunks</SelectItem>
+                    <SelectItem value="4">Detail: Quick</SelectItem>
+                    <SelectItem value="6">Detail: Balanced</SelectItem>
+                    <SelectItem value="10">Detail: Deep</SelectItem>
                   </SelectContent>
                 </Select>
 
                 {!scopedNote && (
                   <Select value={tag} onValueChange={setTag}>
                     <SelectTrigger className="h-7.5 w-36 bg-background text-xs">
-                      <SelectValue placeholder="All tags" />
+                      <SelectValue placeholder="All notes" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="__all__">All vault tags</SelectItem>
+                      <SelectItem value="__all__">All notes</SelectItem>
                       {tags.map((t) => (
                         <SelectItem key={t.tag} value={t.tag}>
                           #{t.tag} ({t.count})
@@ -475,17 +475,6 @@ function AskRagInner() {
                     </SelectContent>
                   </Select>
                 )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="stream-toggle"
-                  checked={useStreaming}
-                  onCheckedChange={setUseStreaming}
-                />
-                <Label htmlFor="stream-toggle" className="text-xs text-muted-foreground">
-                  Stream SSE
-                </Label>
               </div>
             </div>
 
@@ -500,7 +489,7 @@ function AskRagInner() {
                     void runAsk(question);
                   }
                 }}
-                placeholder="Ask a question grounded in your notes… (Enter to ask, Shift+Enter for newline)"
+                placeholder="Ask a question about your notes… (Enter to send)"
                 className="min-h-[52px] flex-1 resize-none bg-background text-sm"
               />
               {asking ? (
@@ -539,7 +528,7 @@ function AskRagInner() {
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="evidence" className="gap-1.5 text-xs">
                 <BookOpen className="h-3.5 w-3.5" />
-                Evidence ({citations.length})
+                Sources ({citations.length})
               </TabsTrigger>
               <TabsTrigger value="history" className="gap-1.5 text-xs">
                 <History className="h-3.5 w-3.5" />
@@ -554,8 +543,7 @@ function AskRagInner() {
           >
             {citations.length === 0 ? (
               <div className="p-4 text-center text-xs text-muted-foreground">
-                Retrieved source chunks and similarity scores will appear here when you ask a
-                question.
+                Matching passages from your notes will appear here when you ask a question.
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -607,7 +595,7 @@ function AskRagInner() {
                           onClick={(e) => e.stopPropagation()}
                           className="inline-flex items-center gap-1 text-[11.5px] font-medium text-primary hover:underline"
                         >
-                          Open source chunk
+                          View in note
                           <ArrowUpRight className="h-3 w-3" />
                         </Link>
                       </div>

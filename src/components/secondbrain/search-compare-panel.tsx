@@ -99,11 +99,11 @@ export function SearchComparePanel({
             Back to Note
           </Button>
           <span className="font-semibold text-foreground">
-            Side-by-Side Search Compare (Semantic vs. Keyword FTS5)
+            Compare Search (AI vs. Exact Match)
           </span>
         </div>
-        <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-          ChromaDB MiniLM vs. SQLite FTS5 BM25
+        <span className="hidden text-[11px] text-muted-foreground sm:inline">
+          Meaning-based AI vs. Exact word match
         </span>
       </div>
 
@@ -119,7 +119,7 @@ export function SearchComparePanel({
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Try a conceptual query whose exact words don't appear in your note…"
+                placeholder="Try describing an idea in your own words…"
                 className="h-9 bg-background pl-8 text-sm"
               />
             </div>
@@ -171,8 +171,8 @@ export function SearchComparePanel({
           {!result && !searching && (
             <EmptyState
               icon={FileSearch}
-              title="Compare Semantic vs. Keyword Search"
-              description="Click any result to jump straight to that note and highlighted passage in your Workspace."
+              title="Compare AI Meaning vs. Exact Word Search"
+              description="Click any result to jump straight to that note and highlighted passage."
             />
           )}
 
@@ -187,30 +187,30 @@ export function SearchComparePanel({
             <>
               <div className="grid divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                 <div className="px-3.5 py-2.5">
-                  <div className="text-[11px] text-muted-foreground">Semantic Only</div>
+                  <div className="text-[11px] text-muted-foreground">AI Match Only</div>
                   <div className="mt-0.5 font-mono text-lg font-semibold text-primary">
                     {result.semantic_only_note_ids.length}
                   </div>
                 </div>
                 <div className="px-3.5 py-2.5">
-                  <div className="text-[11px] text-muted-foreground">Overlap</div>
+                  <div className="text-[11px] text-muted-foreground">Found in Both</div>
                   <div className="mt-0.5 font-mono text-lg font-semibold">
                     {result.overlap_note_ids.length}
                   </div>
                 </div>
                 <div className="px-3.5 py-2.5">
-                  <div className="text-[11px] text-muted-foreground">Keyword Only</div>
+                  <div className="text-[11px] text-muted-foreground">Exact Word Only</div>
                   <div className="mt-0.5 font-mono text-lg font-semibold">
                     {result.keyword_only_note_ids.length}
                   </div>
                 </div>
                 <div className="px-3.5 py-2.5">
-                  <div className="text-[11px] text-muted-foreground">Latency (Sem / KW)</div>
+                  <div className="text-[11px] text-muted-foreground">Speed (AI / Exact)</div>
                   <div className="mt-1 flex items-center gap-1 font-mono text-xs font-medium">
                     <Clock className="h-3 w-3 text-muted-foreground" />
-                    <span>{result.semantic.latency_ms.toFixed(1)} ms</span>
+                    <span>{result.semantic.latency_ms.toFixed(0)} ms</span>
                     <span className="text-muted-foreground">/</span>
-                    <span>{result.keyword.latency_ms.toFixed(1)} ms</span>
+                    <span>{result.keyword.latency_ms.toFixed(0)} ms</span>
                   </div>
                 </div>
               </div>
@@ -221,16 +221,16 @@ export function SearchComparePanel({
                   <div className="flex items-center justify-between border-b border-border pb-1.5 text-xs">
                     <span className="flex items-center gap-1.5 font-semibold">
                       <Sparkles className="h-3.5 w-3.5 text-primary" />
-                      Semantic ({result.semantic.hits.length})
+                      Search by Meaning ({result.semantic.hits.length})
                     </span>
                     <span className="font-mono text-[11px] text-muted-foreground">
-                      {result.semantic.latency_ms.toFixed(1)} ms
+                      {result.semantic.latency_ms.toFixed(0)} ms
                     </span>
                   </div>
 
                   {result.semantic.hits.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
-                      No semantic hits found.
+                      No meaning-based matches found.
                     </div>
                   ) : (
                     result.semantic.hits.map((hit, idx) => (
@@ -254,7 +254,7 @@ export function SearchComparePanel({
                               <FileTypeBadge type={hit.file_type} />
                               {semanticOnlySet.has(hit.note_id) && (
                                 <Badge variant="info" className="text-[10px]">
-                                  Semantic Only
+                                  AI Only
                                 </Badge>
                               )}
                             </div>
@@ -276,7 +276,7 @@ export function SearchComparePanel({
                             onClick={() => onOpenNote(hit.note_id, hit.chunk_index)}
                             className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                           >
-                            Open chunk
+                            Open passage
                             <ArrowUpRight className="h-3 w-3" />
                           </button>
                         </div>
@@ -290,16 +290,16 @@ export function SearchComparePanel({
                   <div className="flex items-center justify-between border-b border-border pb-1.5 text-xs">
                     <span className="flex items-center gap-1.5 font-semibold">
                       <Search className="h-3.5 w-3.5 text-muted-foreground" />
-                      Keyword FTS5 ({result.keyword.hits.length})
+                      Exact Word Match ({result.keyword.hits.length})
                     </span>
                     <span className="font-mono text-[11px] text-muted-foreground">
-                      {result.keyword.latency_ms.toFixed(1)} ms
+                      {result.keyword.latency_ms.toFixed(0)} ms
                     </span>
                   </div>
 
                   {result.keyword.hits.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
-                      No literal keyword matches — semantic search shines on conceptual queries.
+                      No exact word matches — AI search finds ideas even when wording differs.
                     </div>
                   ) : (
                     result.keyword.hits.map((hit, idx) => {
@@ -328,7 +328,7 @@ export function SearchComparePanel({
                                 <FileTypeBadge type={hit.file_type} />
                                 {keywordOnlySet.has(hit.note_id) && (
                                   <Badge variant="outline" className="text-[10px]">
-                                    Keyword Only
+                                    Exact Only
                                   </Badge>
                                 )}
                               </div>

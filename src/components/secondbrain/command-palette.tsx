@@ -41,17 +41,17 @@ const SHORTCUTS = [
   { keys: ["⌘", "I"], label: "Toggle note links & details inspector", group: "General" },
   { keys: ["?"], label: "Show keyboard shortcuts", group: "General" },
   { keys: ["Esc"], label: "Close modal or palette", group: "General" },
-  { keys: ["G", "W"], label: "Go to Workspace (Notes & Search)", group: "Navigation" },
-  { keys: ["G", "A"], label: "Go to Ask AI (RAG)", group: "Navigation" },
-  { keys: ["G", "D"], label: "Go to Discover (Connections & Insights)", group: "Navigation" },
-  { keys: ["G", "G"], label: "Go to 2D Graph View", group: "Navigation" },
+  { keys: ["G", "N"], label: "Go to Notes", group: "Navigation" },
+  { keys: ["G", "A"], label: "Go to Chat", group: "Navigation" },
+  { keys: ["G", "M"], label: "Go to Map & Topic Insights", group: "Navigation" },
   { keys: ["G", "E"], label: "Go to Evaluation Lab", group: "Navigation" },
 ];
 
 const GOTO_ROUTES: Record<string, string> = {
+  n: "/",
   w: "/",
   a: "/ask",
-  d: "/discover",
+  m: "/graph",
   g: "/graph",
   e: "/evaluation",
 };
@@ -95,17 +95,17 @@ export function CommandPalette({
   const commands = useMemo<PaletteCommand[]>(
     () => [
       {
-        id: "workspace",
-        label: "Workspace (Notes & Search)",
+        id: "notes",
+        label: "Notes",
         group: "Views",
         icon: FileText,
         href: "/",
         keywords: "notes obsidian markdown editor files",
-        hint: "G W",
+        hint: "G N",
       },
       {
         id: "ask",
-        label: "Ask AI (RAG)",
+        label: "Chat",
         group: "Views",
         icon: MessageSquareText,
         href: "/ask",
@@ -113,22 +113,21 @@ export function CommandPalette({
         hint: "G A",
       },
       {
-        id: "discover",
-        label: "Discover (Connections & Insights)",
-        group: "Views",
-        icon: Compass,
-        href: "/discover",
-        keywords: "related notes links clusters summaries",
-        hint: "G D",
-      },
-      {
         id: "graph",
-        label: "Knowledge Graph",
+        label: "Map",
         group: "Views",
         icon: Network,
         href: "/graph",
         keywords: "2d wikilinks minimap canvas",
-        hint: "G G",
+        hint: "G M",
+      },
+      {
+        id: "topic-insights",
+        label: "Topic Insights",
+        group: "Views",
+        icon: Compass,
+        href: "/graph?view=insights",
+        keywords: "clusters topics summaries insights",
       },
       {
         id: "eval",
@@ -141,7 +140,7 @@ export function CommandPalette({
       },
       {
         id: "search-compare",
-        label: "Compare Search (Semantic vs. FTS5)",
+        label: "Compare Search (AI vs. Exact)",
         group: "Actions",
         icon: Search,
         keywords: "semantic keyword fts5 compare",

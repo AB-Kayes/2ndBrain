@@ -19,9 +19,8 @@ EXPECTED_STATIC_ROUTES = [
     "/ask",
     "/ask/",
     "/ask?note=abc-123",
-    "/discover",
-    "/discover?tab=insights",
     "/graph",
+    "/graph?view=insights",
     "/evaluation",
 ]
 
@@ -30,6 +29,7 @@ DELETED_LEGACY_ROUTES = [
     "/search",
     "/connections",
     "/insights",
+    "/discover",
     "/settings",
 ]
 
@@ -63,7 +63,6 @@ def _ensure_export_dir(tmp_path: Path) -> Path:
     (mock_out / "404.html").write_text("<!doctype html><html><body>Custom 404</body></html>")
     pages = (
         "ask",
-        "discover",
         "graph",
         "evaluation",
     )

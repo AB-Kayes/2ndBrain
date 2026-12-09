@@ -976,10 +976,10 @@ export default function EvaluationLabPage() {
               <EmptyState
                 icon={GitBranch}
                 title="No discovered connections to rate yet"
-                description="Visit Discover → Connections to compute semantic pairs across your notes, then rate samples from high, medium, and borderline strata here."
+                description="Open the Map or Notes inspector to compute connections across your notes, then rate samples from high, medium, and borderline strata here."
                 action={
                   <Button size="sm" variant="outline" asChild>
-                    <Link href="/discover?tab=connections">Open Discover</Link>
+                    <Link href="/graph">Open Map</Link>
                   </Button>
                 }
               />

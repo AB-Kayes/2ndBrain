@@ -653,9 +653,9 @@ function WorkspaceInner() {
                 title={
                   compareOpen
                     ? "Return to note"
-                    : "Side-by-Side Compare (Semantic AI vs. Keyword FTS5)"
+                    : "Compare Search (AI vs. Exact Match)"
                 }
-                aria-label="Side-by-Side Search Compare"
+                aria-label="Compare Search"
                 className={cn(
                   "grid h-7.5 w-7.5 shrink-0 place-items-center rounded-md border transition-colors",
                   compareOpen
@@ -673,8 +673,8 @@ function WorkspaceInner() {
                 {(
                   [
                     { id: "filter", label: "Filter", icon: FileText },
-                    { id: "semantic", label: "AI", icon: Sparkles },
-                    { id: "keyword", label: "FTS5", icon: FileSearch },
+                    { id: "semantic", label: "Meaning", icon: Sparkles },
+                    { id: "keyword", label: "Exact", icon: FileSearch },
                   ] as const
                 ).map((m) => (
                   <button
@@ -788,8 +788,8 @@ function WorkspaceInner() {
               </div>
             ) : !searchResult ? (
               <div className="p-4 text-center text-xs text-muted-foreground">
-                Type 2+ characters to search chunks with{" "}
-                {searchMode === "semantic" ? "local AI embeddings" : "FTS5 BM25"}.
+                Type 2+ characters to search by{" "}
+                {searchMode === "semantic" ? "meaning" : "exact words"}.
               </div>
             ) : searchResult.hits.length === 0 ? (
               <div className="p-4 text-center text-xs text-muted-foreground">
@@ -1055,7 +1055,7 @@ function WorkspaceInner() {
 
                     <DropdownMenuItem onClick={() => setCompareOpen(true)}>
                       <ArrowLeftRight className="mr-2 h-3.5 w-3.5" />
-                      <span>Compare Search (FTS5)</span>
+                      <span>Compare Search Results</span>
                     </DropdownMenuItem>
 
                     <DropdownMenuItem
@@ -1065,7 +1065,7 @@ function WorkspaceInner() {
                       <RefreshCw
                         className={cn("mr-2 h-3.5 w-3.5", reindexing && "animate-spin")}
                       />
-                      <span>{reindexing ? "Re-indexing…" : "Force Re-index"}</span>
+                      <span>{reindexing ? "Refreshing…" : "Refresh AI Index"}</span>
                     </DropdownMenuItem>
 
                     <DropdownMenuSeparator />
@@ -1089,7 +1089,7 @@ function WorkspaceInner() {
                   <div className="flex min-w-0 items-center gap-2 text-primary">
                     <Layers className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate font-medium">
-                      Chunk #{activeChunk.chunk_index}
+                      Matched Passage
                       {activeChunk.heading_path ? ` · ${activeChunk.heading_path}` : ""}
                       {activeChunk.page_number !== null
                         ? ` · Page ${activeChunk.page_number}`
@@ -1270,10 +1270,10 @@ function WorkspaceInner() {
                         Related Notes ({relatedConnections.length})
                       </span>
                       <Link
-                        href="/discover?tab=connections"
+                        href="/graph"
                         className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-primary hover:underline"
                       >
-                        Discover
+                        Open Map
                         <ArrowUpRight className="h-2.5 w-2.5" />
                       </Link>
                     </div>
@@ -1284,12 +1284,12 @@ function WorkspaceInner() {
                       </div>
                     ) : relatedConnections.length === 0 ? (
                       <p className="text-muted-foreground">
-                        No semantic neighbors above 35% yet.{" "}
+                        No related notes found yet.{" "}
                         <Link
-                          href="/discover?tab=connections"
+                          href="/graph"
                           className="text-primary hover:underline"
                         >
-                          Compute in Discover
+                          Explore in Map
                         </Link>
                       </p>
                     ) : (
@@ -1321,7 +1321,7 @@ function WorkspaceInner() {
                                   variant={conn.has_wikilink ? "secondary" : "warning"}
                                   className="h-4 px-1.5 text-[9.5px]"
                                 >
-                                  {conn.has_wikilink ? "Wikilinked" : "Hidden Link"}
+                                  {conn.has_wikilink ? "Linked" : "Suggested"}
                                 </Badge>
                                 <button
                                   type="button"
@@ -1437,10 +1437,10 @@ function WorkspaceInner() {
                     </div>
                   </div>
 
-                  {/* Metadata & Version Hashes */}
+                  {/* Summary & Properties */}
                   <div>
                     <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-                      Properties &amp; Hashes
+                      About This Note
                     </div>
                     <dl className="space-y-1.5 rounded-md border border-border bg-background p-2.5">
                       <div className="flex justify-between">
@@ -1448,20 +1448,8 @@ function WorkspaceInner() {
                         <dd className="font-mono">{selectedNote.word_count.toLocaleString()}</dd>
                       </div>
                       <div className="flex justify-between">
-                        <dt className="text-muted-foreground">Chunks</dt>
+                        <dt className="text-muted-foreground">Indexed Sections</dt>
                         <dd className="font-mono">{selectedNote.chunk_count}</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-muted-foreground">Content Hash</dt>
-                        <dd className="font-mono text-[11px]">
-                          {selectedNote.content_hash.slice(0, 10)}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-muted-foreground">Indexed Hash</dt>
-                        <dd className="font-mono text-[11px] text-success">
-                          {selectedNote.indexed_hash?.slice(0, 10) ?? "none"}
-                        </dd>
                       </div>
                       {selectedNote.source_origin_path && (
                         <div className="border-t border-border pt-1.5">
@@ -1472,6 +1460,23 @@ function WorkspaceInner() {
                         </div>
                       )}
                     </dl>
+                    <details className="mt-2 rounded-md border border-border/70 bg-background/60 px-2.5 py-1.5">
+                      <summary className="cursor-pointer text-[10.5px] font-medium text-muted-foreground hover:text-foreground">
+                        Technical info
+                      </summary>
+                      <dl className="mt-1.5 space-y-1 border-t border-border/60 pt-1.5 text-[10.5px]">
+                        <div className="flex justify-between">
+                          <dt className="text-muted-foreground">Content Hash</dt>
+                          <dd className="font-mono">{selectedNote.content_hash.slice(0, 10)}</dd>
+                        </div>
+                        <div className="flex justify-between">
+                          <dt className="text-muted-foreground">Indexed Hash</dt>
+                          <dd className="font-mono text-success">
+                            {selectedNote.indexed_hash?.slice(0, 10) ?? "none"}
+                          </dd>
+                        </div>
+                      </dl>
+                    </details>
                   </div>
 
                   {/* Tags */}
@@ -1506,7 +1511,7 @@ function WorkspaceInner() {
                   <div>
                     <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
                       <Layers className="h-3 w-3" />
-                      Indexed Chunks ({selectedNote.chunks.length})
+                      Indexed Sections ({selectedNote.chunks.length})
                     </div>
                     <div className="space-y-1.5">
                       {selectedNote.chunks.map((c) => {

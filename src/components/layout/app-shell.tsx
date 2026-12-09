@@ -8,7 +8,6 @@ import { useTheme } from "next-themes";
 import {
   ChevronLeft,
   Cloud,
-  Compass,
   Database,
   FileText,
   FlaskConical,
@@ -46,17 +45,15 @@ interface NavItem {
 }
 
 const PRIMARY_NAV: NavItem[] = [
-  { href: "/", label: "Workspace", icon: FileText, shortcut: "G W" },
-  { href: "/ask", label: "Ask AI", icon: MessageSquareText, shortcut: "G A" },
-  { href: "/discover", label: "Discover", icon: Compass, shortcut: "G D" },
-  { href: "/graph", label: "Graph View", icon: Network, shortcut: "G G" },
+  { href: "/", label: "Notes", icon: FileText, shortcut: "G N" },
+  { href: "/ask", label: "Chat", icon: MessageSquareText, shortcut: "G A" },
+  { href: "/graph", label: "Map", icon: Network, shortcut: "G M" },
 ];
 
 const ROUTE_META: Record<string, { title: string; section: string; icon: LucideIcon }> = {
-  "/": { title: "Workspace", section: "Vault", icon: FileText },
-  "/ask": { title: "Ask AI", section: "Vault", icon: MessageSquareText },
-  "/discover": { title: "Discover", section: "Knowledge", icon: Compass },
-  "/graph": { title: "Graph View", section: "Knowledge", icon: Network },
+  "/": { title: "Notes", section: "Vault", icon: FileText },
+  "/ask": { title: "Chat", section: "Vault", icon: MessageSquareText },
+  "/graph": { title: "Map", section: "Knowledge", icon: Network },
   "/evaluation": { title: "Evaluation Lab", section: "System", icon: FlaskConical },
 };
 
@@ -494,12 +491,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               {isLocalOnly ? (
                 <>
                   <Lock className="h-3 w-3" />
-                  <span>Local Private</span>
+                  <span>Private (Offline)</span>
                 </>
               ) : (
                 <>
                   <Cloud className="h-3 w-3" />
-                  <span>Cloud Allowed</span>
+                  <span>Cloud AI</span>
                 </>
               )}
             </button>
@@ -524,8 +521,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                           : "bg-muted-foreground"
                     )}
                   />
-                  <span className="hidden font-mono sm:inline">
-                    {isOnline ? `:${health?.backend_port ?? 8001}` : healthError ? "Offline" : "…"}
+                  <span className="hidden sm:inline">
+                    {isOnline ? "Ready" : healthError ? "Offline" : "…"}
                   </span>
                 </button>
               </PopoverTrigger>
@@ -533,37 +530,29 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="flex items-center justify-between border-b border-border pb-2.5">
                   <span className="flex items-center gap-1.5 font-semibold text-foreground">
                     <Database className="h-3.5 w-3.5 text-primary" />
-                    Local Vault Engine
+                    Your Vault
                   </span>
                   <Badge variant={isOnline ? "success" : "destructive"}>
-                    {isOnline ? "Connected" : "Offline"}
+                    {isOnline ? "Ready" : "Offline"}
                   </Badge>
                 </div>
                 <div className="mt-2.5 space-y-1.5 text-muted-foreground">
                   <div className="flex justify-between">
-                    <span>Indexed Notes</span>
+                    <span>Notes Ready</span>
                     <span className="font-mono text-foreground">
                       {stats ? `${stats.indexed_notes} / ${stats.total_notes}` : "—"}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Vector Chunks</span>
+                    <span>Indexed Sections</span>
                     <span className="font-mono text-foreground">
                       {stats ? stats.vector_chunk_count : "—"}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Embedding Model</span>
-                    <span className="font-mono text-foreground">
-                      {stats
-                        ? `${stats.embedding_model.split("/").pop()} (${stats.embedding_dimensions}d)`
-                        : "all-MiniLM-L6-v2"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Privacy Policy</span>
-                    <span className="font-mono text-foreground">
-                      {health?.privacy_mode ?? "unknown"}
+                    <span>AI Privacy</span>
+                    <span className="text-foreground">
+                      {isLocalOnly ? "Private (Offline)" : "Cloud AI Allowed"}
                     </span>
                   </div>
                   {stats && stats.conflict_notes > 0 && (
@@ -572,6 +561,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <span className="font-mono font-semibold">{stats.conflict_notes}</span>
                     </div>
                   )}
+                  <div className="border-t border-border pt-1.5 text-[10.5px] text-muted-foreground/80">
+                    Local engine: {stats ? stats.embedding_model.split("/").pop() : "MiniLM"} · :
+                    {health?.backend_port ?? 8001}
+                  </div>
                 </div>
               </PopoverContent>
             </Popover>

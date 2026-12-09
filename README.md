@@ -62,16 +62,15 @@ Measured locally on Windows with real `sentence-transformers/all-MiniLM-L6-v2` (
 
 ---
 
-## Frontend Route Architecture (5 Focused Pages + Global Settings Modal)
+## Frontend Route Architecture (4 Focused Pages + Global Settings Modal)
 
 | Route / Trigger | Role |
 | :--- | :--- |
-| **`/`** (`G W`) | **Workspace** — 3-pane Obsidian-style vault (`Files | Search` left pane + 1-click Side-by-Side Semantic vs. FTS5 Compare, Read/Split/Edit Markdown canvas with **Ask AI** note-scoping button, and collapsible Right Inspector with Contextual Related Notes + inline Explain, Backlinks, Outgoing Links, and Indexed Chunks). |
-| **`/ask`** (`G A`) | **Ask AI** — Full-page streaming RAG studio with clickable `[1]` citations, Evidence & History pane, and optional `?note=<id>` single-note scoping. |
-| **`/discover`** (`G D`) | **Discover Hub** — Unified `Connections` (`FR-10`/`FR-11`) and `Insights` (`FR-12`) tabs (`?tab=connections|insights`). |
-| **`/graph`** (`G G`) | **Graph View** — Dedicated full-bleed 2D Canvas force graph with monochrome interactive minimap and cursor-anchored zoom. |
+| **`/`** (`G N`) | **Notes** — Calm 2-pane note-first workspace (collapsible Left Vault with `Filter \| Meaning \| Exact` search + Side-by-Side Compare, editorial Markdown Reader/Split/Edit with **Chat** note-scoping button, and on-demand 2-tab Right Inspector for Related Notes, Links & Details). |
+| **`/ask`** (`G A`) | **Chat** — Full-page streaming RAG studio with starter prompts, clickable `[1]` citations, Sources & History pane, and optional `?note=<id>` single-note scoping. |
+| **`/graph`** (`G M`) | **Map & Topic Insights** — Interactive 2D Canvas force graph with monochrome minimap (`Map`) plus auto-detected Topic Groups & Cross-Note Summaries (`Topic Insights`, `?view=insights`). |
 | **`/evaluation`** (`G E`) | **Evaluation Lab** — Tucked in the sidebar utility bar; 4 streamlined Section 5 tabs (`Retrieval & Queries`, `Groundedness`, `Connections`, `Time Saved`). |
-| **`⌘,`** / Sidebar Gear | **Settings Modal** — Global dialog with Privacy Mode, Provider/Models + Test Active LLM, Write-Only `.env` Secrets, and a collapsed **Advanced & Maintenance** section. |
+| **`⌘,`** / Sidebar Gear | **Settings Modal** — Plain-English Privacy Mode, AI Assistant & Test Connection, API Keys, and a collapsed **Advanced & Maintenance** section. |
 
 ---
 

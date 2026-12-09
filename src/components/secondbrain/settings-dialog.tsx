@@ -244,7 +244,7 @@ export function SettingsDialog() {
             <div>
               <DialogTitle className="text-base">Settings</DialogTitle>
               <DialogDescription className="text-xs">
-                Privacy policy, LLM routing, and write-only <code>.env</code> secrets (⌘,).
+                Choose your AI privacy mode, connect an AI provider, and manage preferences.
               </DialogDescription>
             </div>
             <Button
@@ -274,7 +274,7 @@ export function SettingsDialog() {
               {/* 1. Privacy Policy */}
               <section className="space-y-2">
                 <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                  Privacy Policy (Backend-Enforced)
+                  AI Privacy Mode
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {(
@@ -282,14 +282,14 @@ export function SettingsDialog() {
                       {
                         mode: "local_only" as PrivacyMode,
                         icon: Lock,
-                        title: "Local Only (Ollama Fail-Closed)",
-                        desc: "Strictly local Ollama. Fails closed (503) if unreachable; never calls Groq/Gemini.",
+                        title: "Private (Offline Only)",
+                        desc: "Runs 100% locally on your computer via Ollama. Nothing ever leaves your device.",
                       },
                       {
                         mode: "cloud_allowed" as PrivacyMode,
                         icon: Cloud,
-                        title: "Cloud Allowed (Groq / Gemini)",
-                        desc: "Local embeddings & ChromaDB; cloud LLM synthesis with actual provider provenance.",
+                        title: "Cloud AI Allowed",
+                        desc: "Sends only the relevant note excerpts to your chosen cloud AI provider.",
                       },
                     ] as const
                   ).map((opt) => {
@@ -335,7 +335,7 @@ export function SettingsDialog() {
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                    LLM Provider &amp; Models
+                    AI Assistant
                   </div>
                   <Button
                     size="xs"
@@ -348,7 +348,7 @@ export function SettingsDialog() {
                     ) : (
                       <Cpu className="h-3.5 w-3.5" />
                     )}
-                    Test Active LLM
+                    Test Connection
                   </Button>
                 </div>
 
@@ -374,7 +374,7 @@ export function SettingsDialog() {
 
                 <div className="grid gap-3 rounded-lg border border-border bg-surface/40 p-3.5 sm:grid-cols-2">
                   <div>
-                    <Label className="text-xs">Primary Provider</Label>
+                    <Label className="text-xs">Primary AI</Label>
                     <Select
                       value={settings.primary_llm_provider}
                       onValueChange={(v) =>
@@ -385,15 +385,15 @@ export function SettingsDialog() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="groq">Groq</SelectItem>
-                        <SelectItem value="gemini">Gemini Developer API</SelectItem>
-                        <SelectItem value="ollama">Ollama (Local)</SelectItem>
+                        <SelectItem value="groq">Groq (Fast Cloud)</SelectItem>
+                        <SelectItem value="gemini">Google Gemini</SelectItem>
+                        <SelectItem value="ollama">Ollama (Offline)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div>
-                    <Label className="text-xs">Fallback Provider</Label>
+                    <Label className="text-xs">Backup AI</Label>
                     <Select
                       value={settings.fallback_llm_provider}
                       onValueChange={(v) =>
@@ -404,9 +404,9 @@ export function SettingsDialog() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="gemini">Gemini Developer API</SelectItem>
-                        <SelectItem value="groq">Groq</SelectItem>
-                        <SelectItem value="ollama">Ollama (Local)</SelectItem>
+                        <SelectItem value="gemini">Google Gemini</SelectItem>
+                        <SelectItem value="groq">Groq (Fast Cloud)</SelectItem>
+                        <SelectItem value="ollama">Ollama (Offline)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -485,11 +485,11 @@ export function SettingsDialog() {
                 </div>
               </section>
 
-              {/* 3. Write-Only .env API Secrets */}
+              {/* 3. API Keys */}
               <section className="space-y-2.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                   <ShieldCheck className="h-3.5 w-3.5 text-success" />
-                  Write-Only API Keys (.env Isolated)
+                  API Keys (Stored Safely on Your Device)
                 </div>
 
                 <div className="grid gap-3 rounded-lg border border-border bg-surface/40 p-3.5 sm:grid-cols-2">
@@ -497,13 +497,13 @@ export function SettingsDialog() {
                     <div className="flex items-center justify-between">
                       <Label htmlFor="dlg-groq-key" className="flex items-center gap-1 text-xs">
                         <KeyRound className="h-3 w-3 text-muted-foreground" />
-                        GROQ_API_KEY
+                        Groq API Key
                       </Label>
                       <Badge
                         variant={settings.groq_api_key_configured ? "success" : "outline"}
                         className="text-[10px]"
                       >
-                        {settings.groq_api_key_configured ? "Configured" : "Not Set"}
+                        {settings.groq_api_key_configured ? "Saved" : "Not set"}
                       </Badge>
                     </div>
                     <div className="flex gap-1.5">
@@ -513,7 +513,7 @@ export function SettingsDialog() {
                         autoComplete="off"
                         value={groqKeyInput}
                         onChange={(e) => setGroqKeyInput(e.target.value)}
-                        placeholder="gsk_… (write-only)"
+                        placeholder="gsk_…"
                         className="h-8 bg-background font-mono text-xs"
                       />
                       <Button
@@ -549,13 +549,13 @@ export function SettingsDialog() {
                     <div className="flex items-center justify-between">
                       <Label htmlFor="dlg-gemini-key" className="flex items-center gap-1 text-xs">
                         <KeyRound className="h-3 w-3 text-muted-foreground" />
-                        GEMINI_API_KEY
+                        Google Gemini API Key
                       </Label>
                       <Badge
                         variant={settings.gemini_api_key_configured ? "success" : "outline"}
                         className="text-[10px]"
                       >
-                        {settings.gemini_api_key_configured ? "Configured" : "Not Set"}
+                        {settings.gemini_api_key_configured ? "Saved" : "Not set"}
                       </Badge>
                     </div>
                     <div className="flex gap-1.5">
@@ -565,7 +565,7 @@ export function SettingsDialog() {
                         autoComplete="off"
                         value={geminiKeyInput}
                         onChange={(e) => setGeminiKeyInput(e.target.value)}
-                        placeholder="Gemini key (write-only)"
+                        placeholder="AIza…"
                         className="h-8 bg-background font-mono text-xs"
                       />
                       <Button
