@@ -164,32 +164,55 @@ export function PlatformMarkdown({
 
   const blocks = useMemo(() => parseBlocks(content), [content]);
 
-  const normalizedHighlight = useMemo(() => {
-    if (!highlightSnippet) return null;
-    const cleaned = highlightSnippet
-      .replace(/^#+\s*/gm, "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .toLowerCase();
-    return cleaned.length >= 16 ? cleaned.slice(0, 72) : cleaned || null;
+  const highlightCandidates = useMemo(() => {
+    if (!highlightSnippet) return [];
+    const lines = highlightSnippet
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) =>
+        line
+          .trim()
+          .replace(/^```[a-zA-Z0-9_-]*$/, "")
+          .replace(/^#+\s*/, "")
+          .replace(/^[-*+]\s+/, "")
+          .replace(/^\d+\.\s+/, "")
+          .replace(/^>\s*/, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase()
+      )
+      .filter((line) => line.length >= 12 && !/^<a\s+id=/.test(line) && !/^---+$/.test(line));
+
+    // Prefer longer, more specific lines (e.g. body/code lines) before short headings
+    const unique = Array.from(new Set(lines));
+    return unique.sort((a, b) => b.length - a.length);
   }, [highlightSnippet]);
 
   const highlightedBlockIdx = useMemo(() => {
-    if (!normalizedHighlight) return -1;
-    return blocks.findIndex((b) => {
-      const textNorm = b.text.replace(/\s+/g, " ").trim().toLowerCase();
-      if (!textNorm) return false;
-      return (
-        textNorm.includes(normalizedHighlight) ||
-        (textNorm.length >= 20 && normalizedHighlight.includes(textNorm.slice(0, 48)))
+    if (highlightCandidates.length === 0) return -1;
+    const normalizedBlocks = blocks.map((b) =>
+      b.text.replace(/\s+/g, " ").trim().toLowerCase()
+    );
+
+    for (const candidate of highlightCandidates) {
+      const needle = candidate.slice(0, 72);
+      const found = normalizedBlocks.findIndex(
+        (textNorm) =>
+          textNorm.length > 0 &&
+          (textNorm.includes(needle) ||
+            (textNorm.length >= 20 && needle.includes(textNorm.slice(0, 48))))
       );
-    });
-  }, [blocks, normalizedHighlight]);
+      if (found !== -1) return found;
+    }
+    return -1;
+  }, [blocks, highlightCandidates]);
 
   useEffect(() => {
-    if (highlightedBlockIdx >= 0 && highlightRef.current) {
-      highlightRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+    if (highlightedBlockIdx < 0) return;
+    const raf = requestAnimationFrame(() => {
+      highlightRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => cancelAnimationFrame(raf);
   }, [highlightedBlockIdx, highlightSnippet]);
 
   const renderInline = (text: string): ReactNode[] => {

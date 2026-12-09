@@ -85,6 +85,16 @@ function AskRagInner() {
   const [history, setHistory] = useState<RAGAnswerResponse[]>([]);
   const [rightTab, setRightTab] = useState<"evidence" | "history">("evidence");
   const abortRef = useRef<AbortController | null>(null);
+  const evidenceCardRefs = useRef<Record<number, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (selectedCitationIdx === null || rightTab !== "evidence") return;
+    const raf = requestAnimationFrame(() => {
+      const target = evidenceCardRefs.current[selectedCitationIdx];
+      target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedCitationIdx, rightTab]);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -556,6 +566,9 @@ function AskRagInner() {
                   return (
                     <div
                       key={cite.chunk_id}
+                      ref={(el) => {
+                        evidenceCardRefs.current[cite.index] = el;
+                      }}
                       onClick={() => setSelectedCitationIdx(cite.index)}
                       className={cn(
                         "cursor-pointer rounded-lg border p-3 text-xs transition-colors",
