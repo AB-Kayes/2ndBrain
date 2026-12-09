@@ -1,8 +1,13 @@
 # AI Second Brain
 
 **Course:** SE331  
+**Group:** G8  
 **Project Type:** Lab / Capstone Project Report  
-**Submitted By:** Kayes *(Add Student ID / Group Members on Designated Cover Page)*  
+**Submitted By:**  
+- **232-35-632** — Arif Ben Kayes  
+- **232-35-371** — Habib Al Fahad  
+- **232-35-793** — Sazin  
+
 **Date:** December 2026  
 
 ---
@@ -470,10 +475,11 @@ The system shows that local embeddings combined with SQLite FTS5 provide fast, a
 
 ### 7.1 Individual Contribution Matrix
 
-| Member | Requirements & Analysis | Design | Implementation | Documentation / Presentation |
+| Member (ID) | Requirements & Analysis | Design | Implementation | Documentation / Presentation |
 | :--- | :--- | :--- | :--- | :--- |
-| **Kayes** | Defined problem statement, `FR-01`–`FR-13`, `NFR-01`–`NFR-06`, and evaluation plan. | Designed system architecture, database schema, and 4-view UI. | Built FastAPI backend, hybrid RAG, Next.js frontend, Map, and automated tests. | Prepared lab report, README, benchmarks, and live demo. |
-| *[Teammate 2, if applicable]* | | | | |
+| **Arif Ben Kayes** (`232-35-632`) | Defined problem statement, `FR-01`–`FR-13`, `NFR-01`–`NFR-06`, and evaluation plan. | Designed system architecture, database schema, and 4-view UI/UX. | Built FastAPI backend, hybrid RAG, Next.js frontend, Map, and automated tests. | Prepared technical docs, benchmarks, report structure, and live demo. |
+| **Habib Al Fahad** (`232-35-371`) | Assisted in reviewing functional requirements and background literature. | Reviewed UI flow and user-facing labels for clarity. | Assisted with manual feature checks and edge-case testing. | Helped organize report formatting and review documentation. |
+| **Sazin** (`232-35-793`) | Helped gather sample study notes and test queries for evaluation. | Provided feedback on layout and presentation structure. | Participated in usability testing and search/chat verification. | Assisted with presentation slides, poster content, and demo prep. |
 
 *Table 11: Individual Contribution Matrix.*
 
