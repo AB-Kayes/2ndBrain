@@ -452,3 +452,54 @@ def test_settings_secret_isolation_and_local_only_enforcement(tmp_path: Path) ->
             m["model_id"] == "gemini-3.5-flash-lite" and m["supports_temperature"] is False
             for m in models_data["models"]
         )
+
+
+def test_rag_hybrid_fts5_rescues_exact_term_below_semantic_threshold(tmp_path: Path) -> None:
+    """Exact proper-noun/identifier terms found by FTS5 must not be falsely refused."""
+    settings = _make_settings(tmp_path)
+    settings.min_rag_similarity = 0.45  # Pure semantic score for 'AutoPings' is 0.0 (< 0.45)
+    app = create_app(
+        settings_override=settings,
+        reconcile_on_startup=False,
+        warm_embedder=False,
+        embedder_override=DeterministicTopicEmbedder(),
+    )
+    gateway = RecordingLLMGateway(
+        reply="AutoPings is configured as the messaging sender identity [1]."
+    )
+
+    with TestClient(app) as client:
+        app.state.container.rag_service.set_llm_gateway(gateway)
+        client.post(
+            "/api/v1/notes",
+            headers=AUTH_HEADERS,
+            json={
+                "title": "Messaging API Reference",
+                "content": (
+                    "# SQLite Config\nfromName = AutoPings\n"
+                    "fromAddress = support@autopings.com"
+                ),
+            },
+        )
+        # FTS5 rescues exact proper noun "autopings" despite high semantic threshold
+        rescued = client.post(
+            "/api/v1/rag/ask",
+            headers=AUTH_HEADERS,
+            json={"question": "Explain what AutoPings is", "save_history": False},
+        )
+        assert rescued.status_code == 200
+        body = rescued.json()
+        assert body["refused"] is False
+        assert body["grounded"] is True
+        assert len(body["citations"]) >= 1
+        assert len(gateway.calls) == 1
+
+        # Completely unrelated out-of-vault query still gets refused with zero LLM call
+        refused = client.post(
+            "/api/v1/rag/ask",
+            headers=AUTH_HEADERS,
+            json={"question": "How do I bake French croissants?", "save_history": False},
+        )
+        assert refused.status_code == 200
+        assert refused.json()["refused"] is True
+        assert len(gateway.calls) == 1

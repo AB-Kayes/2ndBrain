@@ -599,6 +599,8 @@ export async function streamRagAsk(
 
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
+  let receivedTerminalEvent = false;
+  let partialText = "";
 
   const processEventBlock = (block: string) => {
     let eventName = "";
@@ -611,11 +613,37 @@ export async function streamRagAsk(
       }
     }
     if (!eventName || dataLines.length === 0) return;
-    const parsed = JSON.parse(dataLines.join("\n"));
-    if (eventName === "citations") handlers.onCitations?.(parsed);
-    else if (eventName === "token") handlers.onToken?.(parsed);
-    else if (eventName === "done") handlers.onDone?.(parsed);
-    else if (eventName === "error") handlers.onError?.(parsed);
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (eventName === "citations") {
+      handlers.onCitations?.(
+        parsed as {
+          citations: CitationItem[];
+          retrieval_latency_ms: number;
+          refused: boolean;
+          refusal_reason: string | null;
+        }
+      );
+    } else if (eventName === "token") {
+      const tok = parsed as {
+        delta: string;
+        provider_used: string;
+        model_used: string;
+        is_local_only: boolean;
+      };
+      partialText += tok.delta ?? "";
+      handlers.onToken?.(tok);
+    } else if (eventName === "done") {
+      receivedTerminalEvent = true;
+      handlers.onDone?.(parsed as unknown as RAGAnswerResponse);
+    } else if (eventName === "error") {
+      receivedTerminalEvent = true;
+      handlers.onError?.(parsed as unknown as RAGStreamErrorPayload);
+    }
   };
 
   while (true) {
@@ -630,6 +658,14 @@ export async function streamRagAsk(
   }
   if (buffer.trim()) {
     processEventBlock(buffer);
+  }
+  if (!receivedTerminalEvent && !signal?.aborted) {
+    handlers.onError?.({
+      code: "stream_interrupted",
+      detail:
+        "The streaming connection closed before the response completed. Please retry.",
+      partial_answer: partialText || undefined,
+    });
   }
 }
 

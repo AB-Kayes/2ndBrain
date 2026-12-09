@@ -197,6 +197,9 @@ function AskRagInner() {
             void loadMeta();
           },
           onError: (errPayload) => {
+            if (errPayload.partial_answer) {
+              setStreamedText(errPayload.partial_answer);
+            }
             setStreamError(errPayload);
           },
         },

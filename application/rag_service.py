@@ -11,6 +11,7 @@ from typing import Any
 
 import structlog
 
+from application.search_service import _FTS_STOPWORDS, _TOKEN_RE, build_safe_fts_query
 from config.settings import Settings
 from domain.errors import (
     LLMProviderError,
@@ -19,7 +20,7 @@ from domain.errors import (
     StreamInterruptedError,
     ValidationError,
 )
-from domain.models import CitationItem, LLMMessage, LLMRequest, RAGAnswer
+from domain.models import CitationItem, LLMMessage, LLMRequest, RAGAnswer, VectorChunkHit
 from infra.database import Database
 from ports.embed_gateway import EmbedGateway
 from ports.llm_gateway import LLMGateway
@@ -41,7 +42,7 @@ _RAG_SYSTEM_PROMPT = """You are AI Second Brain, a strictly grounded personal kn
 
 RULES (MUST FOLLOW WITHOUT EXCEPTION):
 1. Answer ONLY using facts explicitly stated in the numbered NOTE EXCERPTS provided below.
-2. Attach inline numeric citations like [1] or [1][2] to every factual sentence from an excerpt.
+2. Attach inline numeric citations like [1] or [1][2] to EVERY factual sentence from an excerpt.
 3. NEVER invent facts, extrapolate from outside world knowledge, or present unsupported claims.
 4. If the provided note excerpts lack enough evidence to answer the question, respond ONLY with:
    "I could not find enough information in your notes to answer this question."
@@ -90,6 +91,96 @@ class RAGService:
     def set_llm_gateway(self, llm_gateway: LLMGateway) -> None:
         self._llm_gateway = llm_gateway
 
+    async def _fts_keyword_rescue_hits(
+        self,
+        question: str,
+        *,
+        allowed_note_ids: set[str] | None = None,
+        norm_tag: str | None = None,
+        limit: int = 8,
+    ) -> list[VectorChunkHit]:
+        """Find active indexed chunks matching exact FTS5 keywords (rescues proper nouns/IDs)."""
+        fts_query = build_safe_fts_query(question)
+        if not fts_query:
+            return []
+
+        raw_tokens = [tok.lower() for tok in _TOKEN_RE.findall(question) if tok]
+        terms = [t for t in raw_tokens if t not in _FTS_STOPWORDS and len(t) > 1] or raw_tokens
+        if not terms:
+            return []
+
+        where_parts = [
+            "notes_fts MATCH ?",
+            "n.indexed_hash IS NOT NULL",
+            "n.index_status != 'deleting'",
+        ]
+        params: list[Any] = [fts_query]
+
+        if allowed_note_ids is not None:
+            if not allowed_note_ids:
+                return []
+            ph = ",".join("?" for _ in allowed_note_ids)
+            where_parts.append(f"n.id IN ({ph})")
+            params.extend(sorted(allowed_note_ids))
+
+        if norm_tag:
+            where_parts.append(
+                "EXISTS (SELECT 1 FROM note_tags nt WHERE nt.note_id = n.id AND nt.tag = ?)"
+            )
+            params.append(norm_tag)
+
+        params.append(limit)
+        sql = f"""
+            SELECT n.id AS note_id, n.indexed_hash AS indexed_hash
+            FROM notes_fts
+            JOIN notes n ON n.id = notes_fts.note_id
+            WHERE {' AND '.join(where_parts)}
+            ORDER BY bm25(notes_fts)
+            LIMIT ?
+        """
+
+        async with self._db.connection() as conn:
+            cur = await conn.execute(sql, params)
+            matched_notes = await cur.fetchall()
+            if not matched_notes:
+                return []
+
+            rescue_hits: list[VectorChunkHit] = []
+            floor_score = max(float(self._settings.min_rag_similarity) + 0.10, 0.35)
+            for nrow in matched_notes:
+                nid = str(nrow["note_id"])
+                ihash = str(nrow["indexed_hash"])
+                ccur = await conn.execute(
+                    """
+                    SELECT chunk_id, chunk_index, heading_path, page_number, text
+                    FROM note_chunks_meta
+                    WHERE note_id = ? AND content_hash = ?
+                    ORDER BY chunk_index ASC
+                    """,
+                    (nid, ihash),
+                )
+                for crow in await ccur.fetchall():
+                    chunk_text = str(crow["text"])
+                    lowered = chunk_text.lower()
+                    matched_count = sum(1 for t in terms if t in lowered)
+                    if matched_count == 0:
+                        continue
+                    coverage = matched_count / len(terms)
+                    hybrid_score = round(min(0.85, floor_score * (0.65 + 0.35 * coverage)), 4)
+                    rescue_hits.append(
+                        VectorChunkHit(
+                            chunk_id=str(crow["chunk_id"]),
+                            note_id=nid,
+                            content_hash=ihash,
+                            chunk_index=int(crow["chunk_index"]),
+                            score=hybrid_score,
+                            text=chunk_text,
+                            heading_path=str(crow["heading_path"] or ""),
+                            page_number=crow["page_number"],
+                        )
+                    )
+            return rescue_hits
+
     async def retrieve_context(
         self,
         question: str,
@@ -98,15 +189,34 @@ class RAGService:
         tag: str | None = None,
         note_ids: list[str] | None = None,
     ) -> tuple[list[CitationItem], float]:
-        """Retrieve top-k deduplicated chunks strictly matching SQLite active indexed_hash."""
+        """Retrieve top-k deduplicated chunks via hybrid semantic + FTS5 keyword matching."""
         start = time.perf_counter()
         cleaned = question.strip()
         if not cleaned:
             raise ValidationError("Question must not be empty.")
 
+        norm_tag = tag.strip().lstrip("#").lower() if tag else None
+        allowed_note_ids = set(note_ids) if note_ids else None
+
         query_vec = (await self._embedder.embed_texts([cleaned]))[0]
         candidate_k = max(24, top_k * 4)
-        raw_hits = await self._vector_store.query_chunks(query_vec, top_k=candidate_k)
+        semantic_hits = await self._vector_store.query_chunks(query_vec, top_k=candidate_k)
+        fts_hits = await self._fts_keyword_rescue_hits(
+            cleaned,
+            allowed_note_ids=allowed_note_ids,
+            norm_tag=norm_tag,
+        )
+
+        # Merge semantic and FTS5 hits, keeping the higher score per chunk_id
+        merged_by_chunk: dict[str, VectorChunkHit] = {}
+        for h in semantic_hits:
+            merged_by_chunk[h.chunk_id] = h
+        for fh in fts_hits:
+            existing = merged_by_chunk.get(fh.chunk_id)
+            if existing is None or fh.score > existing.score:
+                merged_by_chunk[fh.chunk_id] = fh
+
+        raw_hits = list(merged_by_chunk.values())
         if not raw_hits:
             return [], round((time.perf_counter() - start) * 1000, 2)
 
@@ -127,7 +237,7 @@ class RAGService:
             note_rows = {str(r["id"]): r for r in await cur.fetchall()}
 
             tags_map: dict[str, set[str]] = {}
-            if tag:
+            if norm_tag:
                 tcur = await conn.execute(
                     f"SELECT note_id, tag FROM note_tags WHERE note_id IN ({placeholders})",
                     candidate_note_ids,
@@ -135,8 +245,6 @@ class RAGService:
                 for tr in await tcur.fetchall():
                     tags_map.setdefault(str(tr["note_id"]), set()).add(str(tr["tag"]))
 
-        norm_tag = tag.strip().lstrip("#").lower() if tag else None
-        allowed_note_ids = set(note_ids) if note_ids else None
         max_chunks_per_note = top_k if (allowed_note_ids and len(allowed_note_ids) == 1) else 2
 
         per_note_counts: dict[str, int] = {}
@@ -203,7 +311,7 @@ class RAGService:
         question: str,
         citations: list[CitationItem],
         *,
-        max_tokens: int = 1200,
+        max_tokens: int = 2048,
     ) -> LLMRequest:
         context_blocks: list[str] = []
         for c in citations:
@@ -466,8 +574,31 @@ class RAGService:
                 },
             }
             return
+        except Exception as exc:
+            logger.exception("rag.stream_unexpected_error", error=str(exc))
+            yield {
+                "event": "error",
+                "data": {
+                    "code": "llm_error",
+                    "detail": f"Unexpected streaming failure: {exc}",
+                    "partial_answer": "".join(parts),
+                },
+            }
+            return
 
         full_answer = "".join(parts).strip()
+        if not full_answer:
+            yield {
+                "event": "error",
+                "data": {
+                    "code": "llm_error",
+                    "detail": (
+                        "The active LLM returned an empty response. "
+                        "Please retry or switch models in Settings."
+                    ),
+                },
+            }
+            return
         cited_indices = _extract_cited_indices(full_answer, len(kept_citations))
         model_refused = _looks_like_model_refusal(full_answer, cited_indices)
         total_ms = round((time.perf_counter() - total_start) * 1000, 2)

@@ -162,7 +162,8 @@ async def test_llm_connection(
                 LLMMessage(role="user", content="Reply with exactly: OK"),
             ],
             temperature=0.0,
-            max_tokens=32,
+            max_tokens=256,
+            reasoning_effort="low",
         )
     )
     elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
