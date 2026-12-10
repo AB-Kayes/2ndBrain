@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -19,10 +20,12 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = get_settings()
+    env_port = os.environ.get("PORT", "").strip()
+    port = int(env_port) if env_port.isdigit() else settings.backend_port
     uvicorn_kwargs: dict = {
         "app": "main:app",
         "host": settings.backend_host,
-        "port": settings.backend_port,
+        "port": port,
     }
     if args.reload:
         uvicorn_kwargs.update(

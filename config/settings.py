@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -19,6 +20,8 @@ class Settings(BaseSettings):
     backend_host: str = "127.0.0.1"
     backend_port: int = Field(default=8001, ge=1024, le=65535)
     frontend_port: int = Field(default=3000, ge=1024, le=65535)
+    extra_allowed_hosts: str = ""
+    render_external_hostname: str = ""
 
     # Local storage roots (excluded from frontend watchers & git)
     env_file_path: Path = Path(".env")
@@ -59,6 +62,23 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    def _parsed_external_hosts(self) -> list[str]:
+        raw_items: list[str] = []
+        if self.render_external_hostname.strip():
+            raw_items.append(self.render_external_hostname.strip())
+        if self.extra_allowed_hosts.strip():
+            raw_items.extend(self.extra_allowed_hosts.split(","))
+
+        hosts: list[str] = []
+        for item in raw_items:
+            cleaned = item.strip().lower().rstrip("/")
+            if cleaned.startswith(("http://", "https://")):
+                cleaned = cleaned.split("://", 1)[1]
+            cleaned = cleaned.split("/", 1)[0]
+            if cleaned and cleaned not in hosts:
+                hosts.append(cleaned)
+        return hosts
+
     @property
     def allowed_hosts(self) -> frozenset[str]:
         hosts = {
@@ -67,18 +87,31 @@ class Settings(BaseSettings):
             f"127.0.0.1:{self.frontend_port}",
             f"localhost:{self.frontend_port}",
         }
+        runtime_port = os.environ.get("PORT", "").strip()
+        if runtime_port.isdigit():
+            hosts.add(f"127.0.0.1:{runtime_port}")
+            hosts.add(f"localhost:{runtime_port}")
+        for ext_host in self._parsed_external_hosts():
+            hosts.add(ext_host)
+            if ":" not in ext_host:
+                hosts.add(f"{ext_host}:443")
+                hosts.add(f"{ext_host}:80")
         if self.environment == "test":
             hosts.add("testserver")
         return frozenset(hosts)
 
     @property
     def allowed_origins(self) -> list[str]:
-        return [
+        origins = [
             f"http://localhost:{self.frontend_port}",
             f"http://127.0.0.1:{self.frontend_port}",
             f"http://localhost:{self.backend_port}",
             f"http://127.0.0.1:{self.backend_port}",
         ]
+        for ext_host in self._parsed_external_hosts():
+            origins.append(f"https://{ext_host}")
+            origins.append(f"http://{ext_host}")
+        return origins
 
     @property
     def parsed_obsidian_roots(self) -> list[Path]:

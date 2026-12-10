@@ -27,6 +27,7 @@ def _build_test_app(tmp_path: Path, environment: str = "test"):
         settings_override=settings,
         reconcile_on_startup=False,
         warm_embedder=False,
+        static_export_dir=tmp_path / "no_out",
     )
 
     @app.post("/api/v1/test-mutation")
@@ -160,3 +161,54 @@ def test_logging_redacts_secrets() -> None:
         cache_logger_on_first_use=False,
     )
     structlog.get_logger("test_redact").info("check", gemini_api_key="AIza_secret")
+
+
+def test_render_and_extra_allowed_hosts(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("PORT", "10000")
+    settings = Settings(
+        environment="production",
+        backend_host="0.0.0.0",
+        backend_port=8001,
+        frontend_port=3000,
+        render_external_hostname="my-brain.onrender.com",
+        extra_allowed_hosts="https://custom.example.com/",
+        data_dir=tmp_path / "data",
+        vault_dir=tmp_path / "data" / "vault",
+        chroma_dir=tmp_path / "data" / "chroma",
+        sqlite_path=tmp_path / "data" / "test.db",
+    )
+    app = create_app(
+        settings_override=settings,
+        reconcile_on_startup=False,
+        warm_embedder=False,
+        static_export_dir=tmp_path / "no_out",
+    )
+
+    @app.post("/api/v1/test-mutation")
+    async def _test_mutation() -> dict[str, bool]:
+        return {"ok": True}
+
+    with TestClient(app) as client:
+        assert client.get("/health", headers={"Host": "my-brain.onrender.com"}).status_code == 200
+        assert client.get("/health", headers={"Host": "127.0.0.1:10000"}).status_code == 200
+        assert client.get("/health", headers={"Host": "evil.onrender.com"}).status_code == 403
+
+        res = client.post(
+            "/api/v1/test-mutation",
+            headers={
+                "Host": "my-brain.onrender.com",
+                "Origin": "https://my-brain.onrender.com",
+                "X-SecondBrain-Request": "1",
+            },
+        )
+        assert res.status_code == 200
+
+        res_custom = client.post(
+            "/api/v1/test-mutation",
+            headers={
+                "Host": "custom.example.com",
+                "Origin": "https://custom.example.com",
+                "X-SecondBrain-Request": "1",
+            },
+        )
+        assert res_custom.status_code == 200
