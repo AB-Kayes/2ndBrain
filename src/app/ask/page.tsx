@@ -684,7 +684,7 @@ function AskRagInner() {
               </TabsTrigger>
               <TabsTrigger value="history" className="gap-1.5 text-xs">
                 <History className="h-3.5 w-3.5" />
-                History ({history.length})
+                History ({groupedSessions.length})
               </TabsTrigger>
             </TabsList>
           </div>
