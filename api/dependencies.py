@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from adapters.embed.gemini_adapter import GeminiEmbedAdapter
+from adapters.embed.lightweight_adapter import LightweightHashEmbedAdapter
 from adapters.embed.sentence_transformer_adapter import SentenceTransformerEmbedAdapter
 from adapters.llm.resilient_gateway import (
     ResilientLLMGateway,
@@ -68,10 +69,13 @@ def build_container(
     db = Database(settings.sqlite_path)
     if embedder_override is not None:
         embedder: EmbedGateway = embedder_override
+    elif settings.embedding_provider == "lightweight":
+        embedder = LightweightHashEmbedAdapter()
     elif settings.embedding_provider == "gemini":
         embedder = GeminiEmbedAdapter(
             api_key=settings.gemini_api_key,
             model_name=settings.gemini_embedding_model,
+            fallback=LightweightHashEmbedAdapter(),
         )
     else:
         embedder = SentenceTransformerEmbedAdapter(

@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.1:8b"
 
     # Embeddings & retrieval thresholds
-    embedding_provider: Literal["local", "gemini"] = "local"
+    embedding_provider: Literal["local", "gemini", "lightweight"] = "local"
     embedding_model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
     gemini_embedding_model: str = "gemini-embedding-001"
     chunk_size_chars: int = Field(default=900, ge=200, le=4000)

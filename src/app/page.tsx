@@ -10,6 +10,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Check,
+  CheckSquare,
   Columns2,
   Eye,
   FileSearch,
@@ -29,6 +30,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Trash2,
   Upload,
   X,
@@ -55,6 +57,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -152,6 +162,17 @@ function WorkspaceInner() {
   const [reindexing, setReindexing] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Vault list CRUD & multi-select state
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string>>(() => new Set());
+  const [bulkActionRunning, setBulkActionRunning] = useState<null | "delete" | "reindex">(null);
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<NoteSummary | null>(null);
+  const [renameInput, setRenameInput] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [rowDeleteTarget, setRowDeleteTarget] = useState<NoteSummary | null>(null);
+  const [rowDeleting, setRowDeleting] = useState(false);
 
   // Contextual related notes (FR-10 / FR-11)
   const [relatedConnections, setRelatedConnections] = useState<ConnectionItem[]>([]);
@@ -453,6 +474,164 @@ function WorkspaceInner() {
     }
   };
 
+  const toggleMultiSelectMode = () => {
+    setMultiSelectMode((prev) => {
+      if (prev) setSelectedNoteIds(new Set());
+      return !prev;
+    });
+  };
+
+  const toggleSelectNoteId = (noteId: string) => {
+    setSelectedNoteIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(noteId)) next.delete(noteId);
+      else next.add(noteId);
+      return next;
+    });
+  };
+
+  const handleSelectAllVisible = () => {
+    if (notes.length === 0) return;
+    setSelectedNoteIds((prev) => {
+      const allSelected = notes.every((n) => prev.has(n.id));
+      if (allSelected) return new Set();
+      return new Set(notes.map((n) => n.id));
+    });
+  };
+
+  const handleBulkReindex = async () => {
+    const ids = Array.from(selectedNoteIds);
+    if (ids.length === 0) return;
+    setBulkActionRunning("reindex");
+    let ok = 0;
+    let failed = 0;
+    try {
+      for (const id of ids) {
+        try {
+          const updated = await reindexNote(id);
+          if (selectedNote?.id === id) setSelectedNote(updated);
+          ok += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      await loadList();
+      if (failed === 0) {
+        toast.success(`Re-indexed ${ok} note${ok === 1 ? "" : "s"}.`);
+      } else {
+        toast.warning(`Re-indexed ${ok} note(s); ${failed} failed.`);
+      }
+    } finally {
+      setBulkActionRunning(null);
+    }
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    const ids = Array.from(selectedNoteIds);
+    if (ids.length === 0) return;
+    setBulkActionRunning("delete");
+    let ok = 0;
+    let failed = 0;
+    try {
+      for (const id of ids) {
+        try {
+          await deleteNote(id);
+          ok += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      if (selectedNote && selectedNoteIds.has(selectedNote.id)) {
+        setSelectedNote(null);
+        router.replace("/", { scroll: false });
+      }
+      setSelectedNoteIds(new Set());
+      setBulkDeleteDialogOpen(false);
+      setMultiSelectMode(false);
+      await loadList();
+      if (failed === 0) {
+        toast.success(`Deleted ${ok} note${ok === 1 ? "" : "s"}.`);
+      } else {
+        toast.warning(`Deleted ${ok} note(s); ${failed} failed.`);
+      }
+    } finally {
+      setBulkActionRunning(null);
+    }
+  };
+
+  const openRenameDialog = (note: NoteSummary) => {
+    setRenameTarget(note);
+    setRenameInput(note.title);
+  };
+
+  const handleConfirmRename = async () => {
+    if (!renameTarget) return;
+    const nextTitle = renameInput.trim();
+    if (!nextTitle) {
+      toast.error("Title cannot be empty.");
+      return;
+    }
+    setRenaming(true);
+    try {
+      const content =
+        selectedNote?.id === renameTarget.id
+          ? selectedNote.raw_content
+          : (await getNoteDetail(renameTarget.id)).raw_content;
+      const updated = await updateNote(renameTarget.id, {
+        title: nextTitle,
+        content,
+      });
+      if (selectedNote?.id === updated.id) {
+        setSelectedNote(updated);
+        setDraftTitle(updated.title);
+      }
+      setRenameTarget(null);
+      await loadList();
+      toast.success(`Renamed to "${updated.title}".`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Rename failed");
+    } finally {
+      setRenaming(false);
+    }
+  };
+
+  const handleRowReindex = async (note: NoteSummary) => {
+    try {
+      const updated = await reindexNote(note.id);
+      if (selectedNote?.id === updated.id) setSelectedNote(updated);
+      await loadList();
+      toast.success(`Re-indexed "${updated.title}" (${updated.chunk_count} chunks).`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Re-index failed");
+    }
+  };
+
+  const handleConfirmRowDelete = async () => {
+    if (!rowDeleteTarget) return;
+    const target = rowDeleteTarget;
+    setRowDeleting(true);
+    try {
+      await deleteNote(target.id);
+      if (selectedNote?.id === target.id) {
+        setSelectedNote(null);
+        router.replace("/", { scroll: false });
+      }
+      setSelectedNoteIds((prev) => {
+        if (!prev.has(target.id)) return prev;
+        const next = new Set(prev);
+        next.delete(target.id);
+        return next;
+      });
+      setRowDeleteTarget(null);
+      await loadList();
+      toast.success(`Deleted "${target.title}".`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setRowDeleting(false);
+    }
+  };
+
   const handleExplainRelated = async (conn: ConnectionItem) => {
     setExplainingConnId(conn.id);
     try {
@@ -525,6 +704,19 @@ function WorkspaceInner() {
                   </button>
                 }
               />
+
+              <button
+                type="button"
+                onClick={toggleMultiSelectMode}
+                title={multiSelectMode ? "Exit multi-select" : "Select multiple notes"}
+                aria-label="Toggle multi-select"
+                className={cn(
+                  "grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-accent hover:text-foreground",
+                  multiSelectMode ? "bg-primary-soft text-primary" : "text-muted-foreground"
+                )}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+              </button>
 
               {/* Compact Filter Popover (replaces 2 permanent filter rows) */}
               <Popover>
@@ -722,6 +914,63 @@ function WorkspaceInner() {
             )}
           </form>
 
+          {/* Multi-select Bulk Action Bar */}
+          {multiSelectMode && (
+            <div className="flex items-center justify-between gap-1 border-b border-border/70 bg-primary-soft/40 px-2 py-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleSelectAllVisible}
+                  className="rounded border border-border bg-background px-1.5 py-0.5 font-medium text-foreground hover:bg-accent"
+                >
+                  {notes.length > 0 && notes.every((n) => selectedNoteIds.has(n.id))
+                    ? "Clear"
+                    : "All"}
+                </button>
+                <span className="font-mono text-muted-foreground">
+                  {selectedNoteIds.size} selected
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  title="Re-index selected"
+                  aria-label="Re-index selected"
+                  disabled={selectedNoteIds.size === 0 || bulkActionRunning !== null}
+                  onClick={() => void handleBulkReindex()}
+                  className="grid h-6 w-6 place-items-center rounded border border-border bg-background text-foreground transition-colors hover:bg-accent disabled:opacity-40"
+                >
+                  <RefreshCw
+                    className={cn(
+                      "h-3 w-3",
+                      bulkActionRunning === "reindex" && "animate-spin"
+                    )}
+                  />
+                </button>
+                <button
+                  type="button"
+                  title="Delete selected"
+                  aria-label="Delete selected"
+                  disabled={selectedNoteIds.size === 0 || bulkActionRunning !== null}
+                  onClick={() => setBulkDeleteDialogOpen(true)}
+                  className="grid h-6 w-6 place-items-center rounded border border-destructive/30 bg-background text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  title="Done selecting"
+                  aria-label="Done selecting"
+                  onClick={toggleMultiSelectMode}
+                  className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Scrollable Vault List OR Inline AI/FTS5 Search Results */}
           <div className="themed-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
             {searchMode === "filter" ? (
@@ -740,21 +989,40 @@ function WorkspaceInner() {
                   {notes.map((n) => {
                     const active =
                       !compareOpen && (selectedNote?.id === n.id || urlNoteId === n.id);
+                    const checked = selectedNoteIds.has(n.id);
                     return (
-                      <li key={n.id}>
+                      <li key={n.id} className="group/row relative flex items-center">
                         <button
                           type="button"
                           title={n.relative_path}
-                          onClick={() => selectNote(n.id)}
+                          onClick={() => {
+                            if (multiSelectMode) {
+                              toggleSelectNoteId(n.id);
+                            } else {
+                              selectNote(n.id);
+                            }
+                          }}
                           className={cn(
-                            "group relative flex h-8.5 w-full items-center gap-2 rounded-md px-2.5 text-left transition-colors",
-                            active
-                              ? "bg-sidebar-accent font-medium text-foreground"
-                              : "text-foreground/80 hover:bg-accent/55 hover:text-foreground"
+                            "relative flex h-8.5 w-full items-center gap-2 rounded-md px-2.5 text-left transition-colors",
+                            !multiSelectMode && "pr-8",
+                            multiSelectMode && checked
+                              ? "bg-primary-soft/70 font-medium text-foreground"
+                              : active
+                                ? "bg-sidebar-accent font-medium text-foreground"
+                                : "text-foreground/80 hover:bg-accent/55 hover:text-foreground"
                           )}
                         >
-                          {active && (
+                          {!multiSelectMode && active && (
                             <span className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-primary" />
+                          )}
+                          {multiSelectMode && (
+                            <span className="shrink-0 text-primary">
+                              {checked ? (
+                                <CheckSquare className="h-3.5 w-3.5" />
+                              ) : (
+                                <Square className="h-3.5 w-3.5 text-muted-foreground" />
+                              )}
+                            </span>
                           )}
                           <span className="min-w-0 flex-1 truncate text-[13px]">{n.title}</span>
                           {n.sync_status === "conflict" && (
@@ -775,6 +1043,64 @@ function WorkspaceInner() {
                             </span>
                           )}
                         </button>
+
+                        {!multiSelectMode && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label={`Actions for ${n.title}`}
+                                className="absolute right-1 grid h-6 w-6 place-items-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100"
+                              >
+                                <MoreHorizontal className="h-3.5 w-3.5" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                              <DropdownMenuItem onClick={() => selectNote(n.id)}>
+                                <Eye className="mr-2 h-3.5 w-3.5" />
+                                <span>Open</span>
+                              </DropdownMenuItem>
+                              {n.file_type !== "pdf" && (
+                                <>
+                                  <DropdownMenuItem
+                                    onClick={() => {
+                                      selectNote(n.id);
+                                      setViewMode("edit");
+                                    }}
+                                  >
+                                    <Pencil className="mr-2 h-3.5 w-3.5" />
+                                    <span>Edit</span>
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => openRenameDialog(n)}>
+                                    <FileText className="mr-2 h-3.5 w-3.5" />
+                                    <span>Rename…</span>
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                              <DropdownMenuItem onClick={() => void handleRowReindex(n)}>
+                                <RefreshCw className="mr-2 h-3.5 w-3.5" />
+                                <span>Refresh AI Index</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setMultiSelectMode(true);
+                                  setSelectedNoteIds(new Set([n.id]));
+                                }}
+                              >
+                                <CheckSquare className="mr-2 h-3.5 w-3.5" />
+                                <span>Select</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() => setRowDeleteTarget(n)}
+                                className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+                              >
+                                <Trash2 className="mr-2 h-3.5 w-3.5" />
+                                <span>Delete…</span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
                       </li>
                     );
                   })}
@@ -1579,6 +1905,117 @@ function WorkspaceInner() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleting ? "Deleting…" : "Delete Note"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Controlled Rename Note Dialog */}
+      <Dialog
+        open={renameTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !renaming) setRenameTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Rename Note</DialogTitle>
+            <DialogDescription>
+              Update the title for &ldquo;{renameTarget?.title}&rdquo; and refresh its index.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleConfirmRename();
+            }}
+            className="space-y-4"
+          >
+            <Input
+              value={renameInput}
+              onChange={(e) => setRenameInput(e.target.value)}
+              placeholder="Note title"
+              autoFocus
+              disabled={renaming}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={renaming}
+                onClick={() => setRenameTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={renaming || !renameInput.trim()}>
+                {renaming ? "Renaming…" : "Save Title"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Controlled Row Delete Confirmation Dialog */}
+      <AlertDialog
+        open={rowDeleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !rowDeleting) setRowDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete &ldquo;{rowDeleteTarget?.title}&rdquo;?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the managed copy, SQLite metadata, FTS5 entry, and all ChromaDB vectors.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={rowDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={rowDeleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmRowDelete();
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {rowDeleting ? "Deleting…" : "Delete Note"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Controlled Bulk Delete Confirmation Dialog */}
+      <AlertDialog
+        open={bulkDeleteDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && bulkActionRunning === null) setBulkDeleteDialogOpen(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {selectedNoteIds.size} selected note
+              {selectedNoteIds.size === 1 ? "" : "s"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes the selected managed copies, SQLite metadata, and ChromaDB
+              vectors.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkActionRunning === "delete"}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={bulkActionRunning === "delete"}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmBulkDelete();
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {bulkActionRunning === "delete" ? "Deleting…" : "Delete Selected"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

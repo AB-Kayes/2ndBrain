@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from adapters.embed.gemini_adapter import GeminiEmbedAdapter
+from adapters.embed.lightweight_adapter import LightweightHashEmbedAdapter
 from api.dependencies import build_container
 from config.settings import Settings
 from domain.errors import EmbedProviderError
@@ -74,3 +75,19 @@ def test_build_container_selects_gemini_embedder(tmp_path: Path) -> None:
     container = build_container(settings)
     assert isinstance(container.embedder, GeminiEmbedAdapter)
     assert container.embedder.model_name == "gemini-embedding-001"
+
+
+@pytest.mark.asyncio
+async def test_lightweight_hash_embedder_and_gemini_fallback() -> None:
+    fallback = LightweightHashEmbedAdapter()
+    vecs = await fallback.embed_texts(["Distributed systems Raft consensus", "   "])
+    assert len(vecs) == 2
+    assert len(vecs[0]) == 384
+    assert math.isclose(math.sqrt(sum(v * v for v in vecs[0])), 1.0, rel_tol=1e-6)
+    assert math.isclose(math.sqrt(sum(v * v for v in vecs[1])), 1.0, rel_tol=1e-6)
+
+    # GeminiEmbedAdapter with missing key falls back cleanly when fallback is wired
+    adapter = GeminiEmbedAdapter(api_key="", fallback=fallback)
+    fallback_vecs = await adapter.embed_texts(["hello world"])
+    assert len(fallback_vecs) == 1
+    assert len(fallback_vecs[0]) == 384

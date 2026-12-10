@@ -7,6 +7,7 @@ from typing import Any
 import structlog
 
 from domain.errors import EmbedProviderError
+from ports.embed_gateway import EmbedGateway
 
 logger = structlog.get_logger(__name__)
 
@@ -30,11 +31,13 @@ class GeminiEmbedAdapter:
         dimensions: int = 384,
         *,
         client: Any | None = None,
+        fallback: EmbedGateway | None = None,
     ) -> None:
         self._api_key = api_key.strip()
         self._model_name = model_name
         self._dims = dimensions
         self._client = client
+        self._fallback = fallback
 
     @property
     def embedding_dimensions(self) -> int:
@@ -87,7 +90,14 @@ class GeminiEmbedAdapter:
                 batch = texts[start : start + _MAX_BATCH_SIZE]
                 vectors.extend(await asyncio.to_thread(self._encode_batch_sync, batch))
             return vectors
-        except EmbedProviderError:
-            raise
         except Exception as exc:
+            if self._fallback is not None:
+                logger.warning(
+                    "embed.gemini_failed_using_fallback",
+                    error=str(exc),
+                    fallback_model=self._fallback.model_name,
+                )
+                return await self._fallback.embed_texts(texts)
+            if isinstance(exc, EmbedProviderError):
+                raise
             raise EmbedProviderError(f"Gemini embedding failed: {exc}") from exc
