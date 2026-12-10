@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   History,
   Loader2,
   MessageSquareText,
+  Plus,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -42,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   clearRagHistory,
   deleteRagHistoryItem,
+  deleteRagSession,
   getNoteDetail,
   listRagHistory,
   listTags,
@@ -65,10 +67,27 @@ const SCOPED_STARTER_PROMPTS = [
   "Explain the main concepts in simple terms",
 ];
 
+const SESSION_STORAGE_KEY = "secondbrain_ask_session_id";
+
+function createSessionId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function AskRagInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const scopedNoteIdParam = searchParams.get("note");
+
+  const [sessionId, setSessionId] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem(SESSION_STORAGE_KEY);
+      if (saved && saved.trim()) return saved.trim();
+    }
+    return createSessionId();
+  });
 
   const [scopedNote, setScopedNote] = useState<{ id: string; title: string } | null>(null);
   const [question, setQuestion] = useState("");
@@ -94,6 +113,53 @@ function AskRagInner() {
   const [rightTab, setRightTab] = useState<"evidence" | "history">("evidence");
   const abortRef = useRef<AbortController | null>(null);
   const evidenceCardRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
+    }
+  }, [sessionId]);
+
+  const sessionTurns = useMemo(() => {
+    return history
+      .filter((item) => item.session_id === sessionId)
+      .slice()
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }, [history, sessionId]);
+
+  const groupedSessions = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        sessionId: string | null;
+        turns: RAGAnswerResponse[];
+        latestAt: string;
+      }
+    >();
+    for (const item of history) {
+      const key = item.session_id || item.question_id || item.created_at;
+      const existing = map.get(key);
+      if (existing) {
+        existing.turns.push(item);
+        if (item.created_at > existing.latestAt) existing.latestAt = item.created_at;
+      } else {
+        map.set(key, {
+          key,
+          sessionId: item.session_id ?? null,
+          turns: [item],
+          latestAt: item.created_at,
+        });
+      }
+    }
+    return Array.from(map.values())
+      .map((g) => ({
+        ...g,
+        turns: g.turns.slice().sort((a, b) => a.created_at.localeCompare(b.created_at)),
+      }))
+      .sort((a, b) => b.latestAt.localeCompare(a.latestAt));
+  }, [history]);
 
   useEffect(() => {
     if (selectedCitationIdx === null || rightTab !== "evidence") return;
@@ -106,7 +172,7 @@ function AskRagInner() {
 
   const loadMeta = useCallback(async () => {
     try {
-      const [tagsRes, histRes] = await Promise.all([listTags(), listRagHistory(30)]);
+      const [tagsRes, histRes] = await Promise.all([listTags(), listRagHistory(60)]);
       setTags(tagsRes.tags);
       setHistory(histRes.items);
     } catch {
@@ -163,7 +229,9 @@ function AskRagInner() {
       tag: scopedNote ? null : tag === "__all__" ? null : tag,
       note_ids: scopedNote ? [scopedNote.id] : null,
       save_history: true,
+      session_id: sessionId,
     };
+    setQuestion("");
 
     try {
       await streamRagAsk(
@@ -197,6 +265,10 @@ function AskRagInner() {
               is_local_only: done.is_local_only,
               retrieval_latency_ms: done.retrieval_latency_ms,
             });
+            setActiveQuestion("");
+            setStreamedText("");
+            setFinalAnswer(null);
+            setHistory((prev) => [done, ...prev.filter((p) => p.question_id !== done.question_id)]);
             void loadMeta();
           },
           onError: (errPayload) => {
@@ -220,6 +292,23 @@ function AskRagInner() {
     }
   };
 
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [sessionTurns.length, activeQuestion, streamedText]);
+
+  const handleNewChat = () => {
+    abortRef.current?.abort();
+    setAsking(false);
+    setActiveQuestion("");
+    setStreamedText("");
+    setStreamMeta(null);
+    setCitations([]);
+    setFinalAnswer(null);
+    setStreamError(null);
+    setSelectedCitationIdx(null);
+    setSessionId(createSessionId());
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void runAsk(question);
@@ -230,28 +319,44 @@ function AskRagInner() {
     setAsking(false);
   };
 
-  const loadFromHistory = (item: RAGAnswerResponse) => {
-    setActiveQuestion(item.question);
-    setQuestion(item.question);
-    setStreamedText(item.answer);
-    setCitations(item.citations);
-    setFinalAnswer(item);
+  const loadSessionFromHistory = (turns: RAGAnswerResponse[], targetSessionId: string | null) => {
+    abortRef.current?.abort();
+    setAsking(false);
+    setActiveQuestion("");
+    setStreamedText("");
+    setFinalAnswer(null);
     setStreamError(null);
     setSelectedCitationIdx(null);
-    setStreamMeta({
-      provider_used: item.provider_used,
-      model_used: item.model_used,
-      is_local_only: item.is_local_only,
-      retrieval_latency_ms: item.retrieval_latency_ms,
-    });
+    const latest = turns[turns.length - 1];
+    setCitations(latest?.citations ?? []);
+    if (targetSessionId) {
+      setSessionId(targetSessionId);
+    } else if (latest) {
+      const nextId = createSessionId();
+      setSessionId(nextId);
+      setHistory((prev) =>
+        prev.map((h) => (h.question_id === latest.question_id ? { ...h, session_id: nextId } : h))
+      );
+    }
     setRightTab("evidence");
   };
 
-  const handleDeleteHistory = async (id: string) => {
+  const handleDeleteSession = async (
+    targetSessionId: string | null,
+    fallbackQuestionId: string | null
+  ) => {
     try {
-      await deleteRagHistoryItem(id);
-      setHistory((prev) => prev.filter((h) => h.question_id !== id));
-      toast.success("Removed Q&A entry.");
+      if (targetSessionId) {
+        await deleteRagSession(targetSessionId);
+        setHistory((prev) => prev.filter((h) => h.session_id !== targetSessionId));
+        if (sessionId === targetSessionId) {
+          handleNewChat();
+        }
+      } else if (fallbackQuestionId) {
+        await deleteRagHistoryItem(fallbackQuestionId);
+        setHistory((prev) => prev.filter((h) => h.question_id !== fallbackQuestionId));
+      }
+      toast.success("Deleted conversation.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Delete failed");
     }
@@ -261,7 +366,8 @@ function AskRagInner() {
     try {
       await clearRagHistory();
       setHistory([]);
-      toast.success("Cleared Q&A history.");
+      handleNewChat();
+      toast.success("Cleared chat history.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Clear failed");
     }
@@ -279,12 +385,12 @@ function AskRagInner() {
         {/* Scrollable Answer Area */}
         <div className="themed-scroll min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-8">
           <div className="mx-auto max-w-3xl space-y-5">
-            {!activeQuestion ? (
+            {sessionTurns.length === 0 && !activeQuestion ? (
               <div className="space-y-6 pt-8">
                 <EmptyState
                   icon={MessageSquareText}
                   title={scopedNote ? `Chat about "${scopedNote.title}"` : "Chat with your notes"}
-                  description="Ask anything in plain English. Every answer is based strictly on your notes with clickable sources—if it's not in your notes, I'll tell you honestly."
+                  description="Ask anything in plain English. Follow-up questions remember earlier messages in this chat, and every answer cites your notes."
                 />
                 <div className="mx-auto flex max-w-xl flex-wrap items-center justify-center gap-2">
                   {(scopedNote ? SCOPED_STARTER_PROMPTS : STARTER_PROMPTS).map((prompt) => (
@@ -292,7 +398,6 @@ function AskRagInner() {
                       key={prompt}
                       type="button"
                       onClick={() => {
-                        setQuestion(prompt);
                         void runAsk(prompt);
                       }}
                       className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs text-foreground/85 transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
@@ -304,60 +409,23 @@ function AskRagInner() {
               </div>
             ) : (
               <>
-                {/* Question Banner */}
-                <div className="rounded-lg border border-border bg-surface/60 px-4 py-3">
-                  <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-muted-foreground">
-                    Question
-                  </div>
-                  <div className="mt-1 text-base font-semibold text-foreground">
-                    {activeQuestion}
-                  </div>
-                </div>
-
-                {/* Error Alert (Mid-stream boundary or local-only fail-closed) */}
-                {streamError && (
-                  <Alert variant="destructive">
-                    <ShieldAlert className="h-4 w-4" />
-                    <AlertTitle className="text-xs font-semibold">
-                      {streamError.code === "stream_interrupted"
-                        ? "Connection Interrupted"
-                        : streamError.code === "local_private_unavailable"
-                          ? "Offline AI (Ollama) Isn't Running"
-                          : "Could Not Get an Answer"}
-                    </AlertTitle>
-                    <AlertDescription className="mt-1 space-y-2 text-xs">
-                      <p>{streamError.detail}</p>
-                      <div className="flex items-center gap-2 pt-1">
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() => void runAsk(activeQuestion)}
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          Try Again
-                        </Button>
-                        {streamError.code === "local_private_unavailable" && (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() => openSettingsModal()}
-                          >
-                            Open Settings
-                          </Button>
-                        )}
+                {sessionTurns.map((turn, turnIdx) => (
+                  <div key={turn.question_id ?? `${turn.created_at}-${turnIdx}`} className="space-y-3">
+                    {/* User Question */}
+                    <div className="rounded-lg border border-border bg-surface/60 px-4 py-3">
+                      <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-muted-foreground">
+                        You
                       </div>
-                    </AlertDescription>
-                  </Alert>
-                )}
+                      <div className="mt-1 text-sm font-semibold text-foreground">
+                        {turn.question}
+                      </div>
+                    </div>
 
-                {/* Answer Card */}
-                {(displayAnswer || asking) && (
-                  <div className="rounded-lg border border-border bg-card">
-                    {/* Provenance Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface/40 px-4 py-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {finalAnswer ? (
-                          finalAnswer.refused ? (
+                    {/* Assistant Answer */}
+                    <div className="rounded-lg border border-border bg-card">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface/40 px-4 py-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {turn.refused ? (
                             <Badge variant="warning" className="gap-1">
                               <AlertTriangle className="h-3 w-3" />
                               Not found in your notes
@@ -365,59 +433,130 @@ function AskRagInner() {
                           ) : (
                             <Badge variant="success" className="gap-1">
                               <CheckCircle2 className="h-3 w-3" />
-                              Answered from your notes · {finalAnswer.cited_indices.length}{" "}
-                              {finalAnswer.cited_indices.length === 1 ? "source" : "sources"}
+                              Answered from your notes · {turn.cited_indices.length}{" "}
+                              {turn.cited_indices.length === 1 ? "source" : "sources"}
                             </Badge>
-                          )
-                        ) : (
-                          <Badge variant="info" className="gap-1">
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                            Thinking…
-                          </Badge>
-                        )}
-
-                        {displayProvider && (
-                          <ProviderBadge
-                            provider={displayProvider}
-                            model={displayModel}
-                            isLocalOnly={displayLocal}
-                          />
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
-                        {finalAnswer && (
+                          )}
+                          {turn.provider_used && (
+                            <ProviderBadge
+                              provider={turn.provider_used}
+                              model={turn.model_used}
+                              isLocalOnly={turn.is_local_only}
+                            />
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="h-3 w-3" />
-                            {(finalAnswer.latency_ms / 1000).toFixed(1)}s
+                            {(turn.latency_ms / 1000).toFixed(1)}s
                           </span>
-                        )}
+                        </div>
                       </div>
-                    </div>
-
-                    {/* Markdown Body with Clickable [N] Citations */}
-                    <div className="p-5">
-                      {displayAnswer ? (
+                      <div className="p-5">
                         <PlatformMarkdown
-                          content={displayAnswer}
-                          citations={citations}
+                          content={turn.answer}
+                          citations={turn.citations}
                           activeCitationIndex={selectedCitationIdx}
                           onCitationClick={(idx) => {
+                            setCitations(turn.citations);
                             setSelectedCitationIdx(idx);
                             setRightTab("evidence");
                           }}
                         />
-                      ) : (
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                          Searching your notes…
-                        </div>
-                      )}
+                      </div>
                     </div>
+                  </div>
+                ))}
+
+                {/* Active Streaming Turn */}
+                {activeQuestion && (
+                  <div className="space-y-3">
+                    <div className="rounded-lg border border-border bg-surface/60 px-4 py-3">
+                      <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-muted-foreground">
+                        You
+                      </div>
+                      <div className="mt-1 text-sm font-semibold text-foreground">
+                        {activeQuestion}
+                      </div>
+                    </div>
+
+                    {streamError && (
+                      <Alert variant="destructive">
+                        <ShieldAlert className="h-4 w-4" />
+                        <AlertTitle className="text-xs font-semibold">
+                          {streamError.code === "stream_interrupted"
+                            ? "Connection Interrupted"
+                            : streamError.code === "local_private_unavailable"
+                              ? "Offline AI (Ollama) Isn't Running"
+                              : "Could Not Get an Answer"}
+                        </AlertTitle>
+                        <AlertDescription className="mt-1 space-y-2 text-xs">
+                          <p>{streamError.detail}</p>
+                          <div className="flex items-center gap-2 pt-1">
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              onClick={() => void runAsk(activeQuestion)}
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Try Again
+                            </Button>
+                            {streamError.code === "local_private_unavailable" && (
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                onClick={() => openSettingsModal()}
+                              >
+                                Open Settings
+                              </Button>
+                            )}
+                          </div>
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                    {(displayAnswer || asking) && (
+                      <div className="rounded-lg border border-border bg-card">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface/40 px-4 py-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="info" className="gap-1">
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              Thinking…
+                            </Badge>
+                            {displayProvider && (
+                              <ProviderBadge
+                                provider={displayProvider}
+                                model={displayModel}
+                                isLocalOnly={displayLocal}
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <div className="p-5">
+                          {displayAnswer ? (
+                            <PlatformMarkdown
+                              content={displayAnswer}
+                              citations={citations}
+                              activeCitationIndex={selectedCitationIdx}
+                              onCitationClick={(idx) => {
+                                setSelectedCitationIdx(idx);
+                                setRightTab("evidence");
+                              }}
+                            />
+                          ) : (
+                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                              Searching your notes…
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </>
             )}
+            <div ref={threadEndRef} />
           </div>
         </div>
 
@@ -476,6 +615,19 @@ function AskRagInner() {
                   </Select>
                 )}
               </div>
+
+              {(sessionTurns.length > 0 || activeQuestion) && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={handleNewChat}
+                  title="Start a fresh conversation thread"
+                >
+                  <Plus className="h-3 w-3" />
+                  New Chat
+                </Button>
+              )}
             </div>
 
             <div className="flex gap-2">
@@ -627,46 +779,56 @@ function AskRagInner() {
               </div>
             )}
 
-            {history.length === 0 ? (
+            {groupedSessions.length === 0 ? (
               <div className="p-4 text-center text-xs text-muted-foreground">
-                Saved Q&amp;A history will appear here.
+                Saved chat threads will appear here.
               </div>
             ) : (
               <div className="space-y-2">
-                {history.map((item) => (
-                  <div
-                    key={item.question_id ?? item.created_at}
-                    className="group rounded-lg border border-border bg-background p-2.5 text-xs transition-colors hover:border-primary/40"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => loadFromHistory(item)}
-                      className="w-full text-left"
+                {groupedSessions.map((sess) => {
+                  const firstTurn = sess.turns[0];
+                  const lastTurn = sess.turns[sess.turns.length - 1];
+                  const isActive = sess.sessionId !== null && sess.sessionId === sessionId;
+                  return (
+                    <div
+                      key={sess.key}
+                      className={cn(
+                        "group rounded-lg border bg-background p-2.5 text-xs transition-colors",
+                        isActive
+                          ? "border-primary/50 bg-primary-soft/25"
+                          : "border-border hover:border-primary/40"
+                      )}
                     >
-                      <div className="line-clamp-2 font-medium text-foreground">
-                        {item.question}
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-1 font-mono text-[10px] text-muted-foreground">
-                        <span>
-                          {item.provider_used} ·{" "}
-                          {item.refused ? "refused" : `${item.citations.length} cites`}
-                        </span>
-                        <span>{item.latency_ms.toFixed(0)} ms</span>
-                      </div>
-                    </button>
-                    {item.question_id && (
+                      <button
+                        type="button"
+                        onClick={() => loadSessionFromHistory(sess.turns, sess.sessionId)}
+                        className="w-full text-left"
+                      >
+                        <div className="line-clamp-2 font-medium text-foreground">
+                          {firstTurn.question}
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between gap-1 font-mono text-[10px] text-muted-foreground">
+                          <span>
+                            {sess.turns.length} {sess.turns.length === 1 ? "turn" : "turns"} ·{" "}
+                            {lastTurn.provider_used}
+                          </span>
+                          <span>{lastTurn.latency_ms.toFixed(0)} ms</span>
+                        </div>
+                      </button>
                       <div className="mt-1.5 flex justify-end">
                         <button
                           type="button"
-                          onClick={() => void handleDeleteHistory(item.question_id!)}
+                          onClick={() =>
+                            void handleDeleteSession(sess.sessionId, firstTurn.question_id)
+                          }
                           className="text-[10.5px] text-muted-foreground opacity-70 hover:text-destructive hover:opacity-100"
                         >
                           Delete
                         </button>
                       </div>
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </TabsContent>

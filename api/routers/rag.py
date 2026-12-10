@@ -20,6 +20,7 @@ class AskRequest(BaseModel):
     tag: str | None = Field(default=None, max_length=120)
     note_ids: list[str] | None = None
     save_history: bool = True
+    session_id: str | None = Field(default=None, max_length=120)
 
 
 @router.post("/ask")
@@ -33,6 +34,7 @@ async def ask_question(
         tag=payload.tag,
         note_ids=payload.note_ids,
         save_history=payload.save_history,
+        session_id=payload.session_id,
     )
     return container.rag_service.serialize_answer(answer)
 
@@ -50,6 +52,7 @@ async def ask_question_stream(
                 tag=payload.tag,
                 note_ids=payload.note_ids,
                 save_history=payload.save_history,
+                session_id=payload.session_id,
             ):
                 event_name = evt["event"]
                 data_json = json.dumps(evt["data"], ensure_ascii=False)
@@ -87,6 +90,15 @@ async def delete_rag_history_item(
 ) -> dict[str, Any]:
     await container.rag_service.delete_history_item(item_id)
     return {"deleted": True, "question_id": item_id}
+
+
+@router.delete("/sessions/{session_id}")
+async def delete_rag_session(
+    session_id: str,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    removed = await container.rag_service.delete_session(session_id)
+    return {"deleted": True, "session_id": session_id, "deleted_count": removed}
 
 
 @router.delete("/history")

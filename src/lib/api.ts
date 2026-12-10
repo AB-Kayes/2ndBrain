@@ -228,6 +228,7 @@ export interface RAGAnswerResponse {
   latency_ms: number;
   retrieval_latency_ms: number;
   created_at: string;
+  session_id?: string | null;
 }
 
 export interface RAGStreamErrorPayload {
@@ -552,6 +553,7 @@ export async function streamRagAsk(
     tag?: string | null;
     note_ids?: string[] | null;
     save_history?: boolean;
+    session_id?: string | null;
   },
   handlers: {
     onCitations?: (data: {
@@ -683,6 +685,15 @@ export function deleteRagHistoryItem(
 ): Promise<{ deleted: boolean; question_id: string }> {
   return apiRequest<{ deleted: boolean; question_id: string }>(
     `/api/v1/rag/history/${encodeURIComponent(itemId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function deleteRagSession(
+  sessionId: string
+): Promise<{ deleted: boolean; session_id: string; deleted_count: number }> {
+  return apiRequest<{ deleted: boolean; session_id: string; deleted_count: number }>(
+    `/api/v1/rag/sessions/${encodeURIComponent(sessionId)}`,
     { method: "DELETE" }
   );
 }

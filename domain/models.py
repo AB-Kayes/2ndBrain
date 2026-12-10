@@ -191,3 +191,4 @@ class RAGAnswer:
     latency_ms: float
     retrieval_latency_ms: float
     created_at: str
+    session_id: str | None = None

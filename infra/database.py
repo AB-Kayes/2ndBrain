@@ -86,6 +86,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
 
 CREATE TABLE IF NOT EXISTS qa_history (
     id TEXT PRIMARY KEY,
+    session_id TEXT,
     question TEXT NOT NULL,
     answer TEXT NOT NULL,
     citations_json TEXT NOT NULL DEFAULT '[]',
@@ -221,6 +222,14 @@ class Database:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         async with self.connection() as conn:
             await conn.executescript(SCHEMA_SQL)
+            cur = await conn.execute("PRAGMA table_info(qa_history)")
+            cols = {str(row["name"]) for row in await cur.fetchall()}
+            if "session_id" not in cols:
+                await conn.execute("ALTER TABLE qa_history ADD COLUMN session_id TEXT")
+            await conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_qa_history_session "
+                "ON qa_history(session_id, created_at ASC)"
+            )
             await conn.commit()
 
     @asynccontextmanager

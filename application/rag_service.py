@@ -312,6 +312,7 @@ class RAGService:
         citations: list[CitationItem],
         *,
         max_tokens: int = 2048,
+        conversation_turns: list[tuple[str, str]] | None = None,
     ) -> LLMRequest:
         context_blocks: list[str] = []
         for c in citations:
@@ -329,14 +330,45 @@ class RAGService:
             f"QUESTION:\n{question.strip()}\n\n"
             "Provide a grounded answer with inline [N] citations."
         )
+        messages: list[LLMMessage] = [LLMMessage(role="system", content=_RAG_SYSTEM_PROMPT)]
+        for prev_q, prev_a in conversation_turns or []:
+            messages.append(LLMMessage(role="user", content=prev_q))
+            messages.append(LLMMessage(role="assistant", content=prev_a[:1200]))
+        messages.append(LLMMessage(role="user", content=user_prompt))
         return LLMRequest(
-            messages=[
-                LLMMessage(role="system", content=_RAG_SYSTEM_PROMPT),
-                LLMMessage(role="user", content=user_prompt),
-            ],
+            messages=messages,
             temperature=0.2,
             max_tokens=max_tokens,
         )
+
+    async def _load_session_turns(
+        self, session_id: str | None, *, limit: int = 6
+    ) -> list[tuple[str, str]]:
+        cleaned = (session_id or "").strip()
+        if not cleaned:
+            return []
+        async with self._db.connection() as conn:
+            cur = await conn.execute(
+                """
+                SELECT question, answer
+                FROM qa_history
+                WHERE session_id = ? AND refused = 0
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (cleaned, limit),
+            )
+            rows = await cur.fetchall()
+        return [(str(r["question"]), str(r["answer"])) for r in reversed(rows)]
+
+    @staticmethod
+    def _retrieval_query_with_context(
+        question: str, turns: list[tuple[str, str]]
+    ) -> str:
+        stripped = question.strip()
+        if turns and len(stripped.split()) < 8:
+            return f"{turns[-1][0]} {stripped}"
+        return stripped
 
     async def _persist_history(self, answer: RAGAnswer) -> str:
         item_id = answer.question_id or str(uuid.uuid4())
@@ -345,13 +377,14 @@ class RAGService:
             await conn.execute(
                 """
                 INSERT INTO qa_history (
-                    id, question, answer, citations_json, cited_indices_json,
+                    id, session_id, question, answer, citations_json, cited_indices_json,
                     grounded, refused, refusal_reason, provider_used, model_used,
                     is_local_only, latency_ms, retrieval_latency_ms, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item_id,
+                    answer.session_id,
                     answer.question,
                     answer.answer,
                     json.dumps(citations_payload),
@@ -378,10 +411,14 @@ class RAGService:
         tag: str | None = None,
         note_ids: list[str] | None = None,
         save_history: bool = True,
+        session_id: str | None = None,
     ) -> RAGAnswer:
         total_start = time.perf_counter()
+        clean_session = (session_id or "").strip() or None
+        turns = await self._load_session_turns(clean_session)
+        retrieval_query = self._retrieval_query_with_context(question, turns)
         citations, retrieval_ms = await self.retrieve_context(
-            question,
+            retrieval_query,
             top_k=top_k,
             tag=tag,
             note_ids=note_ids,
@@ -408,6 +445,7 @@ class RAGService:
                 latency_ms=round((time.perf_counter() - total_start) * 1000, 2),
                 retrieval_latency_ms=retrieval_ms,
                 created_at=now,
+                session_id=clean_session,
             )
             if save_history:
                 await self._persist_history(result)
@@ -419,7 +457,9 @@ class RAGService:
         for idx, item in enumerate(kept_citations, start=1):
             item.index = idx
 
-        llm_req = self._build_llm_request(question, kept_citations)
+        llm_req = self._build_llm_request(
+            question, kept_citations, conversation_turns=turns
+        )
         llm_resp = await self._llm_gateway.complete(llm_req)
 
         cited_indices = _extract_cited_indices(llm_resp.content, len(kept_citations))
@@ -445,6 +485,7 @@ class RAGService:
             latency_ms=total_ms,
             retrieval_latency_ms=retrieval_ms,
             created_at=now,
+            session_id=clean_session,
         )
         if save_history:
             await self._persist_history(result)
@@ -458,11 +499,15 @@ class RAGService:
         tag: str | None = None,
         note_ids: list[str] | None = None,
         save_history: bool = True,
+        session_id: str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         """Yield structured SSE events: citations -> token* -> done (or error)."""
         total_start = time.perf_counter()
+        clean_session = (session_id or "").strip() or None
+        turns = await self._load_session_turns(clean_session)
+        retrieval_query = self._retrieval_query_with_context(question, turns)
         citations, retrieval_ms = await self.retrieve_context(
-            question,
+            retrieval_query,
             top_k=top_k,
             tag=tag,
             note_ids=note_ids,
@@ -490,6 +535,7 @@ class RAGService:
                 latency_ms=round((time.perf_counter() - total_start) * 1000, 2),
                 retrieval_latency_ms=retrieval_ms,
                 created_at=now,
+                session_id=clean_session,
             )
             if save_history:
                 await self._persist_history(result)
@@ -520,7 +566,9 @@ class RAGService:
             },
         }
 
-        llm_req = self._build_llm_request(question, kept_citations)
+        llm_req = self._build_llm_request(
+            question, kept_citations, conversation_turns=turns
+        )
         parts: list[str] = []
         provider_used = ""
         model_used = ""
@@ -622,6 +670,7 @@ class RAGService:
             latency_ms=total_ms,
             retrieval_latency_ms=retrieval_ms,
             created_at=now,
+            session_id=clean_session,
         )
         if save_history:
             await self._persist_history(result)
@@ -634,7 +683,7 @@ class RAGService:
             cur = await conn.execute(
                 """
                 SELECT
-                    id, question, answer, citations_json, cited_indices_json,
+                    id, session_id, question, answer, citations_json, cited_indices_json,
                     grounded, refused, refusal_reason, provider_used, model_used,
                     is_local_only, latency_ms, retrieval_latency_ms, created_at
                 FROM qa_history
@@ -650,6 +699,7 @@ class RAGService:
             items.append(
                 {
                     "question_id": str(r["id"]),
+                    "session_id": r["session_id"],
                     "question": str(r["question"]),
                     "answer": str(r["answer"]),
                     "citations": json.loads(str(r["citations_json"] or "[]")),
@@ -674,6 +724,14 @@ class RAGService:
             if cur.rowcount == 0:
                 raise NoteNotFoundError(f"Q&A history item '{item_id}' not found.")
 
+    async def delete_session(self, session_id: str) -> int:
+        async with self._db.connection() as conn:
+            cur = await conn.execute(
+                "DELETE FROM qa_history WHERE session_id = ?", (session_id,)
+            )
+            await conn.commit()
+            return int(cur.rowcount or 0)
+
     async def clear_history(self) -> int:
         async with self._db.connection() as conn:
             cur = await conn.execute("DELETE FROM qa_history")
@@ -697,4 +755,5 @@ class RAGService:
             "latency_ms": answer.latency_ms,
             "retrieval_latency_ms": answer.retrieval_latency_ms,
             "created_at": answer.created_at,
+            "session_id": answer.session_id,
         }

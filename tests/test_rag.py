@@ -503,3 +503,57 @@ def test_rag_hybrid_fts5_rescues_exact_term_below_semantic_threshold(tmp_path: P
         assert refused.status_code == 200
         assert refused.json()["refused"] is True
         assert len(gateway.calls) == 1
+
+
+def test_rag_session_memory_persists_across_turns(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path)
+    settings.min_rag_similarity = 0.45
+    app = create_app(
+        settings_override=settings,
+        reconcile_on_startup=False,
+        warm_embedder=False,
+        embedder_override=DeterministicTopicEmbedder(),
+    )
+    gateway = RecordingLLMGateway(
+        reply="AutoPings handles outbound alerts [1]."
+    )
+    with TestClient(app) as client:
+        app.state.container.rag_service.set_llm_gateway(gateway)
+        client.post(
+            "/api/v1/notes",
+            headers=AUTH_HEADERS,
+            json={
+                "title": "Messaging API Reference",
+                "content": "# Config\nfromName = AutoPings\nfromAddress = support@autopings.com",
+            },
+        )
+        t1 = client.post(
+            "/api/v1/rag/ask",
+            headers=AUTH_HEADERS,
+            json={"question": "What is AutoPings?", "session_id": "sess-1"},
+        )
+        assert t1.status_code == 200
+        assert t1.json()["session_id"] == "sess-1"
+
+        t2 = client.post(
+            "/api/v1/rag/ask",
+            headers=AUTH_HEADERS,
+            json={"question": "Tell me more", "session_id": "sess-1"},
+        )
+        assert t2.status_code == 200
+        assert t2.json()["session_id"] == "sess-1"
+
+        # Second LLM call includes system + turn1 user + turn1 assistant + turn2 user
+        assert len(gateway.calls) == 2
+        second_messages = gateway.calls[1].messages
+        assert [m.role for m in second_messages] == ["system", "user", "assistant", "user"]
+        assert "What is AutoPings?" in second_messages[1].content
+        assert "AutoPings handles outbound alerts [1]." in second_messages[2].content
+
+        hist = client.get("/api/v1/rag/history", headers=AUTH_HEADERS)
+        assert hist.status_code == 200
+        assert len([i for i in hist.json()["items"] if i["session_id"] == "sess-1"]) == 2
+
+        del_sess = client.delete("/api/v1/rag/sessions/sess-1", headers=AUTH_HEADERS)
+        assert del_sess.status_code == 200
+        assert del_sess.json()["deleted_count"] == 2
