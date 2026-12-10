@@ -20,9 +20,13 @@ dependencies = [
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
-    { name = "sentence-transformers" },
     { name = "structlog" },
     { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.optional-dependencies]
+local-embed = [
+    { name = "sentence-transformers" },
 ]
 
 [package.dev-dependencies]
@@ -31,6 +35,7 @@ dev = [
     { name = "pytest-asyncio" },
     { name = "respx" },
     { name = "ruff" },
+    { name = "sentence-transformers" },
 ]
 
 [package.metadata]
@@ -48,10 +53,11 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.12,<1.0.0" },
     { name = "pyyaml", specifier = ">=6.0.2,<7.0.0" },
     { name = "scikit-learn", specifier = ">=1.5.0,<2.0.0" },
-    { name = "sentence-transformers", specifier = ">=3.3.0,<6.0.0" },
+    { name = "sentence-transformers", marker = "extra == 'local-embed'", specifier = ">=3.3.0,<6.0.0" },
     { name = "structlog", specifier = ">=24.4.0,<26.0.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0,<1.0.0" },
 ]
+provides-extras = ["local-embed"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -59,6 +65,7 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=0.24.0,<2.0.0" },
     { name = "respx", specifier = ">=0.21.0,<1.0.0" },
     { name = "ruff", specifier = ">=0.8.0,<1.0.0" },
+    { name = "sentence-transformers", specifier = ">=3.3.0,<6.0.0" },
 ]
 
 [[package]]

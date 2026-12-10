@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from fastapi import Request
 
+from adapters.embed.gemini_adapter import GeminiEmbedAdapter
 from adapters.embed.sentence_transformer_adapter import SentenceTransformerEmbedAdapter
 from adapters.llm.resilient_gateway import (
     ResilientLLMGateway,
@@ -43,6 +44,8 @@ class AppContainer:
 
     def refresh_llm_gateway(self) -> None:
         """Rebuild live provider adapters & clear breaker cooldowns after Settings changes."""
+        if isinstance(self.embedder, GeminiEmbedAdapter):
+            self.embedder.set_api_key(self.settings.gemini_api_key)
         if self._uses_custom_llm:
             return
         if isinstance(self.llm_gateway, ResilientLLMGateway):
@@ -63,9 +66,17 @@ def build_container(
     llm_gateway_override: LLMGateway | None = None,
 ) -> AppContainer:
     db = Database(settings.sqlite_path)
-    embedder: EmbedGateway = embedder_override or SentenceTransformerEmbedAdapter(
-        model_name=settings.embedding_model_name
-    )
+    if embedder_override is not None:
+        embedder: EmbedGateway = embedder_override
+    elif settings.embedding_provider == "gemini":
+        embedder = GeminiEmbedAdapter(
+            api_key=settings.gemini_api_key,
+            model_name=settings.gemini_embedding_model,
+        )
+    else:
+        embedder = SentenceTransformerEmbedAdapter(
+            model_name=settings.embedding_model_name
+        )
     vector_store: VectorStore = vector_store_override or ChromaVectorStore(
         chroma_dir=settings.chroma_dir
     )

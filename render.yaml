@@ -2,17 +2,15 @@ services:
   - type: web
     name: ai-second-brain
     runtime: docker
-    plan: standard
+    plan: free
     healthCheckPath: /health
-    disk:
-      name: second-brain-data
-      mountPath: /app/data
-      sizeGB: 2
     envVars:
       - key: ENVIRONMENT
         value: production
       - key: BACKEND_HOST
         value: 0.0.0.0
+      - key: EMBEDDING_PROVIDER
+        value: gemini
       - key: PRIVACY_MODE
         value: cloud_allowed
       - key: PRIMARY_LLM_PROVIDER

@@ -23,7 +23,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     BACKEND_HOST=0.0.0.0 \
-    ENVIRONMENT=production
+    ENVIRONMENT=production \
+    EMBEDDING_PROVIDER=gemini
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
